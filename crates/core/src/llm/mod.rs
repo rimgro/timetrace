@@ -1,0 +1,131 @@
+//! One interface for every model provider.
+//!
+//! `genai` already speaks the native protocol of OpenAI, Anthropic, Gemini,
+//! DeepSeek, Ollama and OpenCode Go, plus any OpenAI-compatible endpoint. The
+//! engine only knows [`LlmClient`], so swapping providers never touches the
+//! journal code. A deterministic [`mock::MockLlm`] keeps the whole pipeline
+//! runnable offline (CI, demos, the Rune UI without keys).
+
+pub mod genai_provider;
+pub mod mock;
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use serde_json::Value;
+
+use crate::config::Config;
+use crate::error::{CoreError, Result};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LlmKind {
+    Cards,
+    TextPass,
+    Recap,
+}
+
+#[derive(Debug, Clone)]
+pub struct LlmRequest {
+    pub kind: LlmKind,
+    pub system: String,
+    pub user: String,
+    /// Simplified JSON schema; providers that support structured output get it natively.
+    pub schema: Option<Value>,
+    pub schema_name: String,
+    pub temperature: f64,
+    pub max_tokens: u32,
+    pub timeout_secs: u64,
+}
+
+impl LlmRequest {
+    pub fn cards(system: String, user: String, schema: Value) -> Self {
+        Self {
+            kind: LlmKind::Cards,
+            system,
+            user,
+            schema: Some(schema),
+            schema_name: "journal_cards".into(),
+            temperature: 0.2,
+            max_tokens: 4096,
+            timeout_secs: 120,
+        }
+    }
+
+    pub fn recap(system: String, user: String, schema: Value) -> Self {
+        Self {
+            kind: LlmKind::Recap,
+            schema_name: "journal_recap".into(),
+            ..Self::cards(system, user, schema)
+        }
+    }
+
+    pub fn text_pass(system: String, user: String) -> Self {
+        Self {
+            kind: LlmKind::TextPass,
+            system,
+            user,
+            schema: None,
+            schema_name: "activity_text".into(),
+            temperature: 0.3,
+            max_tokens: 1024,
+            timeout_secs: 90,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct LlmResponse {
+    pub text: String,
+    pub model: String,
+    pub latency_ms: u64,
+}
+
+#[async_trait]
+pub trait LlmClient: Send + Sync {
+    async fn complete(&self, req: LlmRequest) -> Result<LlmResponse>;
+    fn model(&self) -> &str;
+    /// False when credentials are missing; the UI shows this as diagnostics.
+    fn ready(&self) -> bool;
+}
+
+#[derive(Debug)]
+pub struct UnavailableLlm {
+    model: String,
+    reason: String,
+}
+
+#[async_trait]
+impl LlmClient for UnavailableLlm {
+    async fn complete(&self, _req: LlmRequest) -> Result<LlmResponse> {
+        Err(CoreError::Llm(self.reason.clone()))
+    }
+    fn model(&self) -> &str {
+        &self.model
+    }
+    fn ready(&self) -> bool {
+        false
+    }
+}
+
+/// Builds the provider described by the config.
+pub fn build(config: &Config) -> Arc<dyn LlmClient> {
+    match config.llm.provider.as_str() {
+        "mock" => Arc::new(mock::MockLlm::new("mock")),
+        "none" | "off" => Arc::new(UnavailableLlm {
+            model: config.model().to_string(),
+            reason: "LLM provider disabled in config".into(),
+        }),
+        _ => match genai_provider::GenaiLlm::from_config(config) {
+            Ok(llm) => Arc::new(llm),
+            Err(err) => Arc::new(UnavailableLlm {
+                model: config.model().to_string(),
+                reason: format!("provider not ready: {err}"),
+            }),
+        },
+    }
+}
+
+/// Lists models for a provider namespace such as `opencode_go`.
+pub async fn list_models(namespace: &str) -> Result<Vec<String>> {
+    genai_provider::list_models(namespace).await
+}

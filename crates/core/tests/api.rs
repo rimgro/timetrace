@@ -1,0 +1,90 @@
+//! The API is the product contract; this keeps it honest without a UI.
+
+use timetrace_core::config::Config;
+use timetrace_core::model::*;
+use timetrace_core::runtime::Engine;
+
+#[tokio::test]
+async fn health_status_and_day_roundtrip() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = Config::default();
+    config.data_dir = dir.path().to_path_buf();
+    config.api.token = Some("secret".into());
+    let engine = Engine::open(config).unwrap();
+
+    // Seed one card through the public storage API.
+    let day = engine.clock().day_of(chrono::Utc::now());
+    let (start, _) = engine.clock().bounds(day);
+    engine
+        .db
+        .insert_card(&ActivityCard {
+            id: "card-1".into(),
+            day,
+            start,
+            end: start + chrono::Duration::minutes(30),
+            active_minutes: 30,
+            title: "API contract".into(),
+            summary: String::new(),
+            detailed_summary: String::new(),
+            category: "work".into(),
+            subcategory: None,
+            facts: vec![],
+            conversations: vec![],
+            distractions: vec![],
+            apps: Apps::default(),
+            relation: Relation::OtherWork,
+            state: CardState::Final,
+            producer: "test".into(),
+            prompt_version: "v1".into(),
+            user_title: None,
+            user_category: None,
+            user_locked: false,
+            created_at: start,
+            updated_at: start,
+        })
+        .unwrap();
+
+    let app = timetrace_core::api::router(engine.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let health = ureq::get(&format!("http://{addr}/health"))
+        .call()
+        .unwrap()
+        .body_mut()
+        .read_to_string()
+        .unwrap();
+    assert!(health.contains("timetrace"));
+
+    // Token is required for everything else.
+    let unauthorized = ureq::get(&format!("http://{addr}/v1/status")).call();
+    assert!(unauthorized.is_err());
+
+    let status: serde_json::Value = serde_json::from_str(
+        &ureq::get(&format!("http://{addr}/v1/status"))
+            .header("authorization", "Bearer secret")
+            .call()
+            .unwrap()
+            .body_mut()
+            .read_to_string()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(status["cards"], 1);
+
+    let day_body: DayJournal = serde_json::from_str(
+        &ureq::get(&format!("http://{addr}/v1/journal/day?day={day}"))
+            .header("authorization", "Bearer secret")
+            .call()
+            .unwrap()
+            .body_mut()
+            .read_to_string()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(day_body.cards.len(), 1);
+    assert_eq!(day_body.cards[0].title, "API contract");
+
+    server.abort();
+}

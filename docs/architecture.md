@@ -1,0 +1,132 @@
+# Architecture
+
+```
+┌─────────────────────────┐        ┌──────────────────────────────────────┐
+│ timetrace (daemon)      │        │ clients                              │
+│                         │        │  apps/desktop  (Rune, macOS first)   │
+│  capture ─┐             │  HTTP  │  future: web, Android companion      │
+│           ▼             │◄──────►│                                      │
+│  SQLite (frames, cards) │  JSON  └──────────────────────────────────────┘
+│           │             │
+│  journal worker ──► LLM │
+└─────────────────────────┘
+```
+
+The daemon is the only process that touches the database or the screen. Clients
+poll the API (the Rune app uses `rune::Latest`, i.e. blocking HTTP on a worker
+pool, never on the UI thread). That split is what makes a native Android reader
+possible later.
+
+## Crates
+
+| Crate | Responsibility |
+|---|---|
+| `timetrace-core` | config, SQLite schema, evidence packs, journal worker, validator, LLM providers, HTTP API, snapshots |
+| `timetrace-capture` | `CaptureBackend` trait, deterministic mock/demo backend, macOS backend |
+| `timetrace-daemon` | `timetrace` binary: capture loop, worker loop, retention, `axum` server, CLI |
+| `apps/desktop` | Rune UI, separate workspace |
+
+Every platform-specific piece sits behind a trait:
+
+```rust
+#[async_trait]
+pub trait CaptureBackend: Send {
+    fn name(&self) -> &str;
+    async fn capture(&mut self) -> Result<Option<CaptureSample>>;
+}
+```
+
+A Windows backend (WGC + UIA + WASAPI), a Linux backend (PipeWire + AT-SPI) or a
+mobile uploader can be added by implementing one method.
+
+## Capture → storage
+
+`CaptureSample` = one frame (timestamp, app, window, url, document, text,
+elements, optional PNG) plus input buckets. The engine:
+
+1. drops excluded apps / URL patterns before anything is written;
+2. seals the frame (`content_hash`, `simhash`);
+3. skips an identical observation within 30 s;
+4. stores the PNG content-addressed (`aa/bb/<blake3>.png`) — identical screens
+   share one file;
+5. inserts the row and its FTS entry in one transaction.
+
+Snapshots are optional and can be evicted while keeping text. Retention has two
+knobs: `mediaDays` and `snapshotMaxGb`.
+
+## Evidence packs
+
+A window never sends raw frames to the model. `evidence::build`:
+
+- collapses consecutive near-identical frames (Hamming distance on simhash) into
+  one entry with a `repeats` counter;
+- samples down to 80 entries, always keeping the first and last;
+- keeps at most four long text lines per frame (700 chars total);
+- computes real `gaps[]` (observations more than 5 min apart) and
+  `observedIntervals`;
+- hashes the canonical JSON → `evidence_hash`.
+
+If `evidence_hash` did not change, a finished window is not recomputed.
+
+## Journal pipeline
+
+```
+cursor ─► window [start, start+15m]
+          ├─ no frames          → idle, advance
+          ├─ < 2 dense frames   → skipped_short, advance
+          ├─ evidence pack      → LLM (JSON schema)
+          ├─ parse              → validator
+          │    └─ issues        → repair prompt (previous JSON + issues)
+          ├─ build cards        → clamp to window, active minutes, provisional/final
+          ├─ optional text pass → title/summary per card
+          └─ save cards + window done, cursor = end
+```
+
+The validator enforces, in this order: parsable timestamps → inside window →
+duration 30 s…60 min → known category → title → no overlaps → no card crossing a
+real gap → coverage of each observed stretch (≤ 2 min uncovered tolerated).
+
+Cards in the newest `trailingMinutes` (default 45) are stored as `provisional`.
+User edits set `user_title` / `user_category` / `user_locked`; regeneration never
+overwrites a locked card (`replace_window_cards` deletes only unlocked rows).
+
+Recap is a separate call over final cards, with `cards_hash` so a stale recap can
+be detected and regenerated.
+
+## LLM abstraction
+
+```rust
+#[async_trait]
+pub trait LlmClient: Send + Sync {
+    async fn complete(&self, req: LlmRequest) -> Result<LlmResponse>;
+    fn model(&self) -> &str;
+    fn ready(&self) -> bool;
+}
+```
+
+`llm::genai_provider` wraps [`genai`](https://github.com/jeremychone/rust-genai),
+which speaks native protocols for OpenAI, Anthropic, Gemini, DeepSeek, Ollama,
+OpenCode Go and many gateways, plus any OpenAI-compatible endpoint. The engine
+never sees a vendor type.
+
+`llm::mock` is a deterministic grouping heuristic used by tests and `demo`. It is
+not an LLM and is not meant to produce good prose.
+
+Errors are recorded per call in `journal_runs` (kind, model, prompt version,
+chars, latency, ok, error) — the basis for prompt A/B tests.
+
+## Time
+
+All timestamps are stored as RFC3339 UTC with milliseconds. A "day" starts at
+`journal.dayStartHour` (default 04:00 local) so work after midnight belongs to
+the previous day. `dayStartHour` and an optional fixed `utcOffsetMinutes` are the
+only timezone inputs, which keeps tests deterministic.
+
+## Why a separate daemon
+
+- Permissions and screen capture are desktop-only; Android/iOS cannot do the same
+  thing and should not try.
+- The UI can crash or restart without losing capture.
+- The API is the product contract; a native client is a consumer, not a fork.
+- The engine can run headless (`--no-capture`, `journal` command) for tests and
+  servers.

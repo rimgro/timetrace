@@ -1,0 +1,18 @@
+/target
+/apps/desktop/target
+**/*.rs.bk
+.DS_Store
+*.log
+
+# Local runtime data: never commit captured screens, DBs or keys.
+/data
+/timetrace-data
+.env
+.env.*
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Secrets
+auth.json
+credentials.json
