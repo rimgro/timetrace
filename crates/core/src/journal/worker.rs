@@ -505,7 +505,10 @@ mod tests {
     #[tokio::test]
     async fn window_becomes_cards_and_is_idempotent() {
         let dir = tempfile::tempdir().unwrap();
-        let config = Config { data_dir: dir.path().to_path_buf(), ..Config::default() };
+        let config = Config {
+            data_dir: dir.path().to_path_buf(),
+            ..Config::default()
+        };
         let db = Arc::new(Db::open(&dir.path().join("db.sqlite")).unwrap());
         let t0 = Utc.with_ymd_and_hms(2026, 3, 1, 10, 0, 0).unwrap();
         for i in 0..6 {

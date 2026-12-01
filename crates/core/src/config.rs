@@ -186,7 +186,10 @@ impl Config {
             serde_json::from_str::<Config>(&raw)
                 .map_err(|e| CoreError::Config(format!("{}: {e}", path.display())))?
         } else {
-            Config { data_dir: data_dir.clone(), ..Config::default() }
+            Config {
+                data_dir: data_dir.clone(),
+                ..Config::default()
+            }
         };
         cfg.data_dir = data_dir;
         cfg.apply_env();

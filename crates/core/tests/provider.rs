@@ -36,7 +36,11 @@ fn frame(at: chrono::DateTime<Utc>, app: &str, text: &str) -> Frame {
 }
 
 fn uuid_like(at: chrono::DateTime<Utc>, salt: &str) -> String {
-    format!("{}-{}", at.timestamp_millis(), timetrace_core::util::hash_hex(salt.as_bytes()))
+    format!(
+        "{}-{}",
+        at.timestamp_millis(),
+        timetrace_core::util::hash_hex(salt.as_bytes())
+    )
 }
 
 #[tokio::test]
@@ -97,17 +101,24 @@ async fn openai_compatible_endpoint_produces_cards() {
 
     let db = Arc::new(Db::open(&dir.path().join("db.sqlite")).unwrap());
     for i in 0..5 {
-        db.insert_frame(&frame(t0 + Duration::minutes(i * 2), "Code", "journal worker"), &[]).unwrap();
+        db.insert_frame(
+            &frame(t0 + Duration::minutes(i * 2), "Code", "journal worker"),
+            &[],
+        )
+        .unwrap();
     }
-    let llm: Arc<dyn llm::LlmClient> = Arc::new(
-        llm::genai_provider::GenaiLlm::from_config(&config).expect("provider config"),
-    );
+    let llm: Arc<dyn llm::LlmClient> =
+        Arc::new(llm::genai_provider::GenaiLlm::from_config(&config).expect("provider config"));
     let journal = Journal::new(db.clone(), Arc::new(config), llm);
     let report = journal
         .process_window(t0, t0 + Duration::minutes(15), t0 + Duration::hours(1))
         .await
         .unwrap();
-    assert_eq!(report.status, timetrace_core::model::WindowStatus::Done, "{report:?}");
+    assert_eq!(
+        report.status,
+        timetrace_core::model::WindowStatus::Done,
+        "{report:?}"
+    );
     let stored = db.cards_between(t0, t0 + Duration::minutes(15)).unwrap();
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0].title, "Разбор воркера");

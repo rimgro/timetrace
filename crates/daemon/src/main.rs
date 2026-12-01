@@ -344,10 +344,7 @@ fn doctor(config: Config) -> anyhow::Result<()> {
     println!("frames     : {}", status.frames);
     println!("cards      : {}", status.cards);
     println!("pending    : {}", status.pending_windows);
-    println!(
-        "last frame : {:?}",
-        status.last_frame_at.map(util::ts)
-    );
+    println!("last frame : {:?}", status.last_frame_at.map(util::ts));
     #[cfg(target_os = "macos")]
     {
         let ocr = std::process::Command::new("tesseract")
