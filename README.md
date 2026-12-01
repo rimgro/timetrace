@@ -21,8 +21,16 @@ Early. The core pipeline works end to end on synthetic data:
 - local HTTP API used by every client
 - macOS capture backend (screen + active window + OCR) behind a trait
 
+![Day view](docs/screenshot-day.png)
+
 The Rune desktop client lives in `apps/desktop` and is the next milestone:
-it is a separate workspace because it pins a Rune `dev` revision.
+it is a separate workspace because it pins a Rune `dev` revision. Render it
+headlessly against a captured fixture:
+
+```sh
+cd apps/desktop
+TIMETRACE_FIXTURE=fixtures/demo-snapshot.json cargo run -- --scene demo --snap day.png
+```
 
 ## Layout
 

@@ -62,7 +62,7 @@ struct Recap {
     status: String,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
 struct Snapshot {
     status: Status,
     day: Day,
@@ -102,6 +102,23 @@ impl Default for State {
             day: current_day().to_string(),
             loading: false,
             error: None,
+        }
+    }
+}
+
+impl State {
+    /// Loads a captured API response so the UI can be rendered and reviewed
+    /// headlessly (`TIMETRACE_FIXTURE=... --scene demo --snap out.png`).
+    fn load_demo(&mut self) {
+        let path = std::env::var("TIMETRACE_FIXTURE")
+            .unwrap_or_else(|_| "fixtures/demo-snapshot.json".into());
+        match std::fs::read_to_string(&path).ok().and_then(|raw| serde_json::from_str::<Snapshot>(&raw).ok()) {
+            Some(snapshot) => {
+                self.day = snapshot.day.day.clone();
+                self.snapshot = Some(snapshot);
+                self.error = None;
+            }
+            None => self.error = Some(format!("fixture not found: {path}")),
         }
     }
 }
@@ -301,9 +318,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 
     let main = col()
         .key("main")
-        .w_full()
         .h_full()
         .grow(1.0)
+        .min_w(0.0)
         .padding(24.0)
         .gap(16.0)
         .child(header)
@@ -450,7 +467,10 @@ fn nav(label: &str, key: &str, t: &tok::Theme) -> El {
 // ----------------------------------------------------------------------- main
 
 fn main() {
-    let mut spec = AppSpec::new("Timetrace", (1180.0, 760.0), State::default, view);
+    let mut spec = AppSpec::<State> {
+        scenes: &[("demo", |s: &mut State| s.load_demo())],
+        ..AppSpec::new("Timetrace", (1180.0, 760.0), State::default, view)
+    };
     spec.setup = Some(|s: &mut State, waker| s.latest.set_waker(waker));
     spec.poll = Some(|s: &mut State, _, tx: &mut Tx| {
         let Some((_req, result)) = s.latest.take() else {
@@ -474,7 +494,9 @@ fn main() {
         .on_ready(move |_| {
             handle.update(|s, tx| {
                 tx.instant();
-                begin(s, Action::Load);
+                if std::env::var("TIMETRACE_FIXTURE").is_err() {
+                    begin(s, Action::Load);
+                }
             });
         })
         .run();
