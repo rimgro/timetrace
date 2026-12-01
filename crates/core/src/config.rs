@@ -74,6 +74,8 @@ pub struct LlmConfig {
     /// `openai::gpt-6.2-sol`, `anthropic::claude-haiku-5-5`, `ollama::gemma4`.
     pub model: String,
     pub api_key_env: Option<String>,
+    /// Inline key for tests and single-user setups. Environment wins.
+    pub api_key: Option<String>,
     pub base_url: Option<String>,
     pub temperature: f64,
     pub max_tokens: u32,
@@ -149,6 +151,7 @@ impl Default for LlmConfig {
             provider: "mock".into(),
             model: "opencode_go::deepseek-v4.1-flash".into(),
             api_key_env: Some("OPENCODE_GO_API_KEY".into()),
+            api_key: None,
             base_url: None,
             temperature: 0.2,
             max_tokens: 4096,
@@ -248,6 +251,7 @@ impl Config {
         self.key_env()
             .and_then(|name| std::env::var(name).ok())
             .filter(|v| !v.trim().is_empty())
+            .or_else(|| self.llm.api_key.clone().filter(|v| !v.trim().is_empty()))
     }
 }
 
