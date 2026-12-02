@@ -43,7 +43,7 @@ fn uuid_like(at: chrono::DateTime<Utc>, salt: &str) -> String {
     )
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn openai_compatible_endpoint_produces_cards() {
     let t0 = Utc.with_ymd_and_hms(2026, 3, 1, 10, 0, 0).unwrap();
     let cards = json!({
@@ -90,14 +90,22 @@ async fn openai_compatible_endpoint_produces_cards() {
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
     let dir = tempfile::tempdir().unwrap();
-    let mut config = Config::default();
-    config.data_dir = dir.path().to_path_buf();
-    config.journal.text_pass = false;
-    config.llm.provider = "genai".into();
-    config.llm.model = "openai::test-model".into();
-    config.llm.api_key = Some("test-key".into());
-    config.llm.api_key_env = None;
-    config.llm.base_url = Some(format!("http://{addr}/v1/"));
+    let config = Config {
+        data_dir: dir.path().to_path_buf(),
+        journal: timetrace_core::config::JournalConfig {
+            text_pass: false,
+            ..Default::default()
+        },
+        llm: timetrace_core::config::LlmConfig {
+            provider: "genai".into(),
+            model: "openai::test-model".into(),
+            api_key: Some("test-key".into()),
+            api_key_env: None,
+            base_url: Some(format!("http://{addr}/v1/")),
+            ..Default::default()
+        },
+        ..Config::default()
+    };
 
     let db = Arc::new(Db::open(&dir.path().join("db.sqlite")).unwrap());
     for i in 0..5 {

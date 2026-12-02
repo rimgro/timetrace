@@ -4,12 +4,17 @@ use timetrace_core::config::Config;
 use timetrace_core::model::*;
 use timetrace_core::runtime::Engine;
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn health_status_and_day_roundtrip() {
     let dir = tempfile::tempdir().unwrap();
-    let mut config = Config::default();
-    config.data_dir = dir.path().to_path_buf();
-    config.api.token = Some("secret".into());
+    let config = Config {
+        data_dir: dir.path().to_path_buf(),
+        api: timetrace_core::config::ApiConfig {
+            token: Some("secret".into()),
+            ..Default::default()
+        },
+        ..Config::default()
+    };
     let engine = Engine::open(config).unwrap();
 
     // Seed one card through the public storage API.
