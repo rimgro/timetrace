@@ -91,6 +91,20 @@ and `tesseract` (if installed) for text. Grant Screen Recording permission to
 the terminal/app you launch it from. This backend is the v1 path; a
 ScreenCaptureKit stream is tracked as a follow-up.
 
+## macOS app
+
+A universal `.app` (Apple Silicon + Intel) with the engine bundled is published
+from the `macOS app` workflow (`.github/workflows/macos-app.yml`) to a GitHub
+release. Unpack the zip, right-click → Open the first time (the build is ad-hoc
+signed, not notarized), and the app seeds a demo day, starts the engine with
+mock capture, and opens the day view.
+
+The bundle is assembled from `packaging/macos`: the `Timetrace` launcher starts
+the bundled `timetrace-engine` and `timetrace-desktop`, writes logs to
+`~/Library/Logs/Timetrace/`, and keeps data in
+`~/Library/Application Support/Timetrace`. Set `TIMETRACE_CAPTURE=macos` to try
+real capture from the launcher.
+
 ## Privacy
 
 - Everything stays in `~/.timetrace`: SQLite, snapshots, config.
