@@ -1,0 +1,125 @@
+name: macOS app
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  MACOSX_DEPLOYMENT_TARGET: "13.0"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+          - target: x86_64-apple-darwin
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            apps/desktop -> target
+          key: ${{ matrix.target }}
+      - name: Build engine
+        run: cargo build --release --target ${{ matrix.target }} -p timetrace-daemon
+      - name: Build desktop client
+        working-directory: apps/desktop
+        run: cargo build --release --target ${{ matrix.target }}
+      - name: Stage binaries
+        run: |
+          mkdir -p stage
+          cp "target/${{ matrix.target }}/release/timetrace" stage/timetrace
+          cp "apps/desktop/target/${{ matrix.target }}/release/timetrace-desktop" stage/timetrace-desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: timetrace-${{ matrix.target }}
+          path: stage/*
+          if-no-files-found: error
+
+  bundle:
+    needs: build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: timetrace-*
+          merge-multiple: false
+
+      - name: Assemble Timetrace.app
+        run: |
+          set -euo pipefail
+          APP="dist/Timetrace.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          lipo -create \
+            artifacts/timetrace-aarch64-apple-darwin/timetrace \
+            artifacts/timetrace-x86_64-apple-darwin/timetrace \
+            -output "$APP/Contents/MacOS/timetrace"
+          lipo -create \
+            artifacts/timetrace-aarch64-apple-darwin/timetrace-desktop \
+            artifacts/timetrace-x86_64-apple-darwin/timetrace-desktop \
+            -output "$APP/Contents/MacOS/timetrace-desktop"
+          cp packaging/macos/Timetrace "$APP/Contents/MacOS/Timetrace"
+          cp packaging/macos/Info.plist "$APP/Contents/Info.plist"
+          chmod +x "$APP/Contents/MacOS/Timetrace" "$APP/Contents/MacOS/timetrace" "$APP/Contents/MacOS/timetrace-desktop"
+          lipo -info "$APP/Contents/MacOS/timetrace" "$APP/Contents/MacOS/timetrace-desktop"
+          plutil -lint "$APP/Contents/Info.plist"
+
+      - name: Smoke test bundled engine
+        run: |
+          set -euo pipefail
+          BIN=dist/Timetrace.app/Contents/MacOS/timetrace
+          "$BIN" --data-dir "$PWD/smoke-data" doctor
+          "$BIN" --data-dir "$PWD/smoke-data" demo
+          "$BIN" --data-dir "$PWD/smoke-data" run --no-capture >smoke-daemon.log 2>&1 &
+          DAEMON=$!
+          trap 'kill $DAEMON 2>/dev/null || true' EXIT
+          for i in $(seq 1 100); do
+            if curl -fsS http://127.0.0.1:7788/health | grep -q '"service":"timetrace"'; then break; fi
+            sleep 0.2
+          done
+          curl -fsS http://127.0.0.1:7788/health
+          curl -fsS "http://127.0.0.1:7788/v1/status"
+          curl -fsS "http://127.0.0.1:7788/v1/journal/day?day=$(date +%F)" | head -c 500
+          echo
+
+      - name: Sign and zip
+        run: |
+          set -euo pipefail
+          codesign --force --deep --sign - dist/Timetrace.app
+          codesign --verify --deep --strict --verbose=2 dist/Timetrace.app
+          ditto -c -k --sequesterRsrc --keepParent dist/Timetrace.app dist/Timetrace-macOS-universal.zip
+          shasum -a 256 dist/Timetrace-macOS-universal.zip | tee dist/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Timetrace-macOS
+          path: |
+            dist/Timetrace-macOS-universal.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v0.1.0-macos-preview
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" \
+              --title "macOS preview 0.1.0" \
+              --notes-file packaging/macos/RELEASE_NOTES.md
+          fi
+          gh release upload "$TAG" dist/Timetrace-macOS-universal.zip dist/SHA256SUMS.txt --clobber

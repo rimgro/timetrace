@@ -1,0 +1,53 @@
+#!/bin/bash
+# Timetrace.app launcher.
+#
+# Starts the bundled engine (with a seeded demo day on first run), waits for the
+# local API, then opens the desktop client. When the window closes the engine is
+# stopped. Logs live in ~/Library/Logs/Timetrace/.
+#
+# Set TIMETRACE_CAPTURE=macos to try the real screen/window capture backend
+# (macOS will ask for Screen Recording and Accessibility permissions).
+# Set TIMETRACE_DATA_DIR to use a different data directory.
+set -u
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+DATA="${TIMETRACE_DATA_DIR:-$HOME/Library/Application Support/Timetrace}"
+LOGS="$HOME/Library/Logs/Timetrace"
+API="${TIMETRACE_API:-http://127.0.0.1:7788}"
+CAPTURE="${TIMETRACE_CAPTURE:-mock}"
+
+mkdir -p "$DATA" "$LOGS"
+
+healthy() {
+  curl -fsS --max-time 1 "$API/health" 2>/dev/null | grep -q '"service":"timetrace"'
+}
+
+DAEMON_PID=""
+
+if ! healthy; then
+  # First launch: seed a synthetic day so there is something to look at even
+  # without screen permissions or an LLM key.
+  if [ ! -f "$DATA/.seeded" ]; then
+    "$HERE/timetrace" --data-dir "$DATA" demo >>"$LOGS/engine.log" 2>&1 \
+      && touch "$DATA/.seeded"
+  fi
+
+  "$HERE/timetrace" --data-dir "$DATA" run --capture "$CAPTURE" >>"$LOGS/engine.log" 2>&1 &
+  DAEMON_PID=$!
+
+  i=0
+  while [ "$i" -lt 100 ]; do
+    healthy && break
+    sleep 0.1
+    i=$((i + 1))
+  done
+fi
+
+"$HERE/timetrace-desktop"
+STATUS=$?
+
+if [ -n "$DAEMON_PID" ]; then
+  kill "$DAEMON_PID" 2>/dev/null
+fi
+
+exit "$STATUS"
