@@ -28,11 +28,11 @@ if ! healthy; then
   # First launch: seed a synthetic day so there is something to look at even
   # without screen permissions or an LLM key.
   if [ ! -f "$DATA/.seeded" ]; then
-    "$HERE/timetrace" --data-dir "$DATA" demo >>"$LOGS/engine.log" 2>&1 \
+    "$HERE/timetrace-engine" --data-dir "$DATA" demo >>"$LOGS/engine.log" 2>&1 \
       && touch "$DATA/.seeded"
   fi
 
-  "$HERE/timetrace" --data-dir "$DATA" run --capture "$CAPTURE" >>"$LOGS/engine.log" 2>&1 &
+  "$HERE/timetrace-engine" --data-dir "$DATA" run --capture "$CAPTURE" >>"$LOGS/engine.log" 2>&1 &
   DAEMON_PID=$!
 
   i=0

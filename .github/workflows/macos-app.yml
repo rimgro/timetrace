@@ -63,24 +63,27 @@ jobs:
           set -euo pipefail
           APP="dist/Timetrace.app"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          # macOS volumes are case-insensitive: the engine must not be called
+          # `timetrace` next to the `Timetrace` launcher, or one overwrites the other.
           lipo -create \
             artifacts/timetrace-aarch64-apple-darwin/timetrace \
             artifacts/timetrace-x86_64-apple-darwin/timetrace \
-            -output "$APP/Contents/MacOS/timetrace"
+            -output "$APP/Contents/MacOS/timetrace-engine"
           lipo -create \
             artifacts/timetrace-aarch64-apple-darwin/timetrace-desktop \
             artifacts/timetrace-x86_64-apple-darwin/timetrace-desktop \
             -output "$APP/Contents/MacOS/timetrace-desktop"
           cp packaging/macos/Timetrace "$APP/Contents/MacOS/Timetrace"
           cp packaging/macos/Info.plist "$APP/Contents/Info.plist"
-          chmod +x "$APP/Contents/MacOS/Timetrace" "$APP/Contents/MacOS/timetrace" "$APP/Contents/MacOS/timetrace-desktop"
-          lipo -info "$APP/Contents/MacOS/timetrace" "$APP/Contents/MacOS/timetrace-desktop"
+          chmod +x "$APP/Contents/MacOS/Timetrace" "$APP/Contents/MacOS/timetrace-engine" "$APP/Contents/MacOS/timetrace-desktop"
+          lipo -info "$APP/Contents/MacOS/timetrace-engine" "$APP/Contents/MacOS/timetrace-desktop"
+          file "$APP/Contents/MacOS/Timetrace" "$APP/Contents/MacOS/timetrace-engine" "$APP/Contents/MacOS/timetrace-desktop"
           plutil -lint "$APP/Contents/Info.plist"
 
       - name: Smoke test bundled engine
         run: |
           set -euo pipefail
-          BIN=dist/Timetrace.app/Contents/MacOS/timetrace
+          BIN=dist/Timetrace.app/Contents/MacOS/timetrace-engine
           "$BIN" --data-dir "$PWD/smoke-data" doctor
           "$BIN" --data-dir "$PWD/smoke-data" demo
           "$BIN" --data-dir "$PWD/smoke-data" run --no-capture >smoke-daemon.log 2>&1 &
