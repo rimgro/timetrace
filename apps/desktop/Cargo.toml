@@ -13,7 +13,7 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "d4cf8549d68d77c4284bb
 chrono = { version = "0.4", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-ureq = "3"
+ureq = { version = "3", features = ["json"] }
 
 # Every Rune line must use the same URL and rev. See Rune's README.
 [patch.crates-io]

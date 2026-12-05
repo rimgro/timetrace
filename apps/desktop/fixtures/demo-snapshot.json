@@ -2,24 +2,30 @@
   "status": {
     "version": "0.1.0",
     "paused": false,
-    "frames": 135,
-    "cards": 42,
-    "pendingWindows": 0,
-    "failedWindows": 0,
-    "lastFrameAt": "2026-11-30T14:56:00Z",
-    "lastJournalAt": "2026-12-01T18:30:24.428Z",
+    "frames": 1083,
+    "cards": 294,
+    "pendingWindows": 1,
+    "failedWindows": 1,
+    "lastFrameAt": "2026-12-03T14:56:00Z",
+    "lastJournalAt": "2026-12-03T09:41:24.132Z",
     "model": "mock",
     "llmReady": true,
-    "dataDir": "/tmp/opencode/tt-data5"
+    "dataDir": "/Users/me/.timetrace",
+    "captureBackend": "mock",
+    "captureEnabled": true,
+    "permissions": {
+      "accessibility": true,
+      "screenRecording": true
+    }
   },
   "day": {
-    "day": "2026-11-30",
+    "day": "2026-12-03",
     "cards": [
       {
-        "id": "01a232df-4b55-7077-ae58-81a49ba8ba3b",
-        "day": "2026-11-30",
-        "start": "2026-11-30T06:00:00Z",
-        "end": "2026-11-30T06:13:00Z",
+        "id": "01a23b47-b20d-7005-9320-94e48ed22903",
+        "day": "2026-12-03",
+        "start": "2026-12-03T06:00:00Z",
+        "end": "2026-12-03T06:13:00Z",
         "activeMinutes": 12,
         "title": "timetrace-core — journal/worker.rs",
         "summary": "fn process_window(...). timetrace-core — journal/worker.rs",
@@ -44,14 +50,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.341Z",
-        "updatedAt": "2026-12-01T18:30:24.341Z"
+        "createdAt": "2026-12-03T09:41:24.109Z",
+        "updatedAt": "2026-12-03T09:41:24.109Z"
       },
       {
-        "id": "01a232df-4b57-7095-9d6b-94d03a9cf8e9",
-        "day": "2026-11-30",
-        "start": "2026-11-30T06:16:00Z",
-        "end": "2026-11-30T06:29:00Z",
+        "id": "01a23b47-b20d-7005-9320-94e7f549a1f3",
+        "day": "2026-12-03",
+        "start": "2026-12-03T06:16:00Z",
+        "end": "2026-12-03T06:29:00Z",
         "activeMinutes": 12,
         "title": "timetrace-core — journal/worker.rs",
         "summary": "cargo test -p timetrace-core journal. timetrace-core — journal/worker.rs",
@@ -76,14 +82,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.343Z",
-        "updatedAt": "2026-12-01T18:30:24.343Z"
+        "createdAt": "2026-12-03T09:41:24.109Z",
+        "updatedAt": "2026-12-03T09:41:24.109Z"
       },
       {
-        "id": "01a232df-4b59-7310-9b04-3c6f3b7616ff",
-        "day": "2026-11-30",
-        "start": "2026-11-30T06:32:00Z",
-        "end": "2026-11-30T06:45:00Z",
+        "id": "01a23b47-b20e-7166-903b-a87805c1beaa",
+        "day": "2026-12-03",
+        "start": "2026-12-03T06:32:00Z",
+        "end": "2026-12-03T06:45:00Z",
         "activeMinutes": 12,
         "title": "timetrace-core — journal/worker.rs",
         "summary": "model output failed validation. timetrace-core — journal/worker.rs",
@@ -108,14 +114,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.345Z",
-        "updatedAt": "2026-12-01T18:30:24.345Z"
+        "createdAt": "2026-12-03T09:41:24.110Z",
+        "updatedAt": "2026-12-03T09:41:24.110Z"
       },
       {
-        "id": "01a232df-4b5c-7352-83e8-749a60ecdf88",
-        "day": "2026-11-30",
-        "start": "2026-11-30T06:48:00Z",
-        "end": "2026-11-30T06:57:00Z",
+        "id": "01a23b47-b20e-7166-903b-a87b43f0f433",
+        "day": "2026-12-03",
+        "start": "2026-12-03T06:48:00Z",
+        "end": "2026-12-03T06:57:00Z",
         "activeMinutes": 8,
         "title": "timetrace-core — journal/worker.rs",
         "summary": "fn process_window(...). timetrace-core — journal/worker.rs",
@@ -140,14 +146,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.348Z",
-        "updatedAt": "2026-12-01T18:30:24.348Z"
+        "createdAt": "2026-12-03T09:41:24.110Z",
+        "updatedAt": "2026-12-03T09:41:24.110Z"
       },
       {
-        "id": "01a232df-4b5e-72f9-bf6d-20b3e0cef8e8",
-        "day": "2026-11-30",
-        "start": "2026-11-30T07:00:00Z",
-        "end": "2026-11-30T07:13:00Z",
+        "id": "01a23b47-b20f-7430-a61e-796748d0ef30",
+        "day": "2026-12-03",
+        "start": "2026-12-03T07:00:00Z",
+        "end": "2026-12-03T07:13:00Z",
         "activeMinutes": 12,
         "title": "timetrace-core — journal/worker.rs",
         "summary": "fn process_window(...). timetrace-core — journal/worker.rs",
@@ -172,14 +178,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.350Z",
-        "updatedAt": "2026-12-01T18:30:24.350Z"
+        "createdAt": "2026-12-03T09:41:24.111Z",
+        "updatedAt": "2026-12-03T09:41:24.111Z"
       },
       {
-        "id": "01a232df-4b60-76bf-bf94-14d0ce209cff",
-        "day": "2026-11-30",
-        "start": "2026-11-30T07:16:00Z",
-        "end": "2026-11-30T07:29:00Z",
+        "id": "01a23b47-b20f-7430-a61e-796a3240eb39",
+        "day": "2026-12-03",
+        "start": "2026-12-03T07:16:00Z",
+        "end": "2026-12-03T07:29:00Z",
         "activeMinutes": 12,
         "title": "timetrace-core — journal/worker.rs",
         "summary": "cargo test -p timetrace-core journal. timetrace-core — journal/worker.rs",
@@ -204,14 +210,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.352Z",
-        "updatedAt": "2026-12-01T18:30:24.352Z"
+        "createdAt": "2026-12-03T09:41:24.111Z",
+        "updatedAt": "2026-12-03T09:41:24.111Z"
       },
       {
-        "id": "01a232df-4b62-73e3-b6c1-283965648996",
-        "day": "2026-11-30",
-        "start": "2026-11-30T07:32:00Z",
-        "end": "2026-11-30T07:45:00Z",
+        "id": "01a23b47-b210-75f8-a034-ff455e8df02f",
+        "day": "2026-12-03",
+        "start": "2026-12-03T07:32:00Z",
+        "end": "2026-12-03T07:45:00Z",
         "activeMinutes": 12,
         "title": "Рабочий чат",
         "summary": "Ок, гляну после тестов. Рабочий чат",
@@ -236,14 +242,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.354Z",
-        "updatedAt": "2026-12-01T18:30:24.354Z"
+        "createdAt": "2026-12-03T09:41:24.112Z",
+        "updatedAt": "2026-12-03T09:41:24.112Z"
       },
       {
-        "id": "01a232df-4b63-74ac-b134-f3ae2b3651e2",
-        "day": "2026-11-30",
-        "start": "2026-11-30T07:48:00Z",
-        "end": "2026-11-30T07:57:00Z",
+        "id": "01a23b47-b211-7011-a3b9-251a209dd7f7",
+        "day": "2026-12-03",
+        "start": "2026-12-03T07:48:00Z",
+        "end": "2026-12-03T07:57:00Z",
         "activeMinutes": 8,
         "title": "Timetrace — day timeline",
         "summary": "Day timeline / activity cards. Timetrace — day timeline",
@@ -268,14 +274,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.355Z",
-        "updatedAt": "2026-12-01T18:30:24.355Z"
+        "createdAt": "2026-12-03T09:41:24.113Z",
+        "updatedAt": "2026-12-03T09:41:24.113Z"
       },
       {
-        "id": "01a232df-4b65-75e4-bfdf-01920808e557",
-        "day": "2026-11-30",
-        "start": "2026-11-30T08:00:00Z",
-        "end": "2026-11-30T08:13:00Z",
+        "id": "01a23b47-b211-7011-a3b9-251da84eec59",
+        "day": "2026-12-03",
+        "start": "2026-12-03T08:00:00Z",
+        "end": "2026-12-03T08:13:00Z",
         "activeMinutes": 12,
         "title": "Timetrace — day timeline",
         "summary": "Day timeline / activity cards. Timetrace — day timeline",
@@ -300,14 +306,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.357Z",
-        "updatedAt": "2026-12-01T18:30:24.357Z"
+        "createdAt": "2026-12-03T09:41:24.113Z",
+        "updatedAt": "2026-12-03T09:41:24.113Z"
       },
       {
-        "id": "01a232df-4b67-7243-92a7-a0cb346b9e3a",
-        "day": "2026-11-30",
-        "start": "2026-11-30T08:16:00Z",
-        "end": "2026-11-30T08:29:00Z",
+        "id": "01a23b47-b214-712c-9ccd-376e80e7da9c",
+        "day": "2026-12-03",
+        "start": "2026-12-03T08:16:00Z",
+        "end": "2026-12-03T08:29:00Z",
         "activeMinutes": 12,
         "title": "Timetrace — day timeline",
         "summary": "Auto layout, 12 columns. Timetrace — day timeline",
@@ -332,14 +338,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.359Z",
-        "updatedAt": "2026-12-01T18:30:24.359Z"
+        "createdAt": "2026-12-03T09:41:24.116Z",
+        "updatedAt": "2026-12-03T09:41:24.116Z"
       },
       {
-        "id": "01a232df-4b69-74f4-aaeb-e29deb00e378",
-        "day": "2026-11-30",
-        "start": "2026-11-30T08:32:00Z",
-        "end": "2026-11-30T08:45:00Z",
+        "id": "01a23b47-b214-712c-9ccd-377191b063b0",
+        "day": "2026-12-03",
+        "start": "2026-12-03T08:32:00Z",
+        "end": "2026-12-03T08:45:00Z",
         "activeMinutes": 12,
         "title": "Timetrace — day timeline",
         "summary": "Card states: provisional, final. Timetrace — day timeline",
@@ -364,14 +370,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.361Z",
-        "updatedAt": "2026-12-01T18:30:24.361Z"
+        "createdAt": "2026-12-03T09:41:24.116Z",
+        "updatedAt": "2026-12-03T09:41:24.116Z"
       },
       {
-        "id": "01a232df-4b6b-71cb-b04a-260ef198b300",
-        "day": "2026-11-30",
-        "start": "2026-11-30T08:48:00Z",
-        "end": "2026-11-30T08:57:00Z",
+        "id": "01a23b47-b215-70ec-8b28-e55cf90c9234",
+        "day": "2026-12-03",
+        "start": "2026-12-03T08:48:00Z",
+        "end": "2026-12-03T08:57:00Z",
         "activeMinutes": 8,
         "title": "Timetrace — day timeline",
         "summary": "Day timeline / activity cards. Timetrace — day timeline",
@@ -396,14 +402,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.363Z",
-        "updatedAt": "2026-12-01T18:30:24.363Z"
+        "createdAt": "2026-12-03T09:41:24.117Z",
+        "updatedAt": "2026-12-03T09:41:24.117Z"
       },
       {
-        "id": "01a232df-4b6d-76fe-a787-20de6704b49f",
-        "day": "2026-11-30",
-        "start": "2026-11-30T09:00:00Z",
-        "end": "2026-11-30T09:13:00Z",
+        "id": "01a23b47-b216-75bc-bb66-1b54ffb4d14a",
+        "day": "2026-12-03",
+        "start": "2026-12-03T09:00:00Z",
+        "end": "2026-12-03T09:13:00Z",
         "activeMinutes": 12,
         "title": "Timetrace — day timeline",
         "summary": "Day timeline / activity cards. Timetrace — day timeline",
@@ -428,14 +434,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.365Z",
-        "updatedAt": "2026-12-01T18:30:24.365Z"
+        "createdAt": "2026-12-03T09:41:24.118Z",
+        "updatedAt": "2026-12-03T09:41:24.118Z"
       },
       {
-        "id": "01a232df-4b6f-7179-9141-e4815302d016",
-        "day": "2026-11-30",
-        "start": "2026-11-30T09:16:00Z",
-        "end": "2026-11-30T09:17:00Z",
+        "id": "01a23b47-b216-75bc-bb66-1b579b920de7",
+        "day": "2026-12-03",
+        "start": "2026-12-03T09:16:00Z",
+        "end": "2026-12-03T09:17:00Z",
         "activeMinutes": 1,
         "title": "Timetrace — day timeline",
         "summary": "Auto layout, 12 columns. Timetrace — day timeline",
@@ -459,14 +465,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.367Z",
-        "updatedAt": "2026-12-01T18:30:24.367Z"
+        "createdAt": "2026-12-03T09:41:24.118Z",
+        "updatedAt": "2026-12-03T09:41:24.118Z"
       },
       {
-        "id": "01a232df-4b6f-7179-9141-e482cb3ce558",
-        "day": "2026-11-30",
-        "start": "2026-11-30T09:20:00Z",
-        "end": "2026-11-30T09:29:00Z",
+        "id": "01a23b47-b216-75bc-bb66-1b584499dc42",
+        "day": "2026-12-03",
+        "start": "2026-12-03T09:20:00Z",
+        "end": "2026-12-03T09:29:00Z",
         "activeMinutes": 8,
         "title": "Rust GUI frameworks in 2026",
         "summary": "12:41. Rust GUI frameworks in 2026",
@@ -491,14 +497,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.367Z",
-        "updatedAt": "2026-12-01T18:30:24.367Z"
+        "createdAt": "2026-12-03T09:41:24.118Z",
+        "updatedAt": "2026-12-03T09:41:24.118Z"
       },
       {
-        "id": "01a232df-4b72-71c4-bc23-6040a0cea5a1",
-        "day": "2026-11-30",
-        "start": "2026-11-30T09:32:00Z",
-        "end": "2026-11-30T09:45:00Z",
+        "id": "01a23b45-a72f-73ad-888d-86d0a853dad6",
+        "day": "2026-12-03",
+        "start": "2026-12-03T09:32:00Z",
+        "end": "2026-12-03T09:45:00Z",
         "activeMinutes": 12,
         "title": "Rust GUI frameworks in 2026",
         "summary": "12:41. Rust GUI frameworks in 2026",
@@ -523,14 +529,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.370Z",
-        "updatedAt": "2026-12-01T18:30:24.370Z"
+        "createdAt": "2026-12-03T09:39:10.255Z",
+        "updatedAt": "2026-12-03T09:39:10.255Z"
       },
       {
-        "id": "01a232df-4b73-74cf-8ca1-b20efbc85d31",
-        "day": "2026-11-30",
-        "start": "2026-11-30T09:48:00Z",
-        "end": "2026-11-30T09:57:00Z",
+        "id": "01a23b47-b218-7482-9f29-7cdcd1effaf9",
+        "day": "2026-12-03",
+        "start": "2026-12-03T09:48:00Z",
+        "end": "2026-12-03T09:57:00Z",
         "activeMinutes": 8,
         "title": "Rust GUI frameworks in 2026",
         "summary": "Recommended for you. Rust GUI frameworks in 2026",
@@ -555,14 +561,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.371Z",
-        "updatedAt": "2026-12-01T18:30:24.371Z"
+        "createdAt": "2026-12-03T09:41:24.120Z",
+        "updatedAt": "2026-12-03T09:41:24.120Z"
       },
       {
-        "id": "01a232df-4b75-77ce-b1d8-9caca3ca805c",
-        "day": "2026-11-30",
-        "start": "2026-11-30T10:00:00Z",
-        "end": "2026-11-30T10:05:00Z",
+        "id": "01a23b47-b219-72b7-aad0-5619f5facea4",
+        "day": "2026-12-03",
+        "start": "2026-12-03T10:00:00Z",
+        "end": "2026-12-03T10:05:00Z",
         "activeMinutes": 4,
         "title": "Rust GUI frameworks in 2026",
         "summary": "Recommended for you. Rust GUI frameworks in 2026",
@@ -587,14 +593,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.373Z",
-        "updatedAt": "2026-12-01T18:30:24.373Z"
+        "createdAt": "2026-12-03T09:41:24.121Z",
+        "updatedAt": "2026-12-03T09:41:24.121Z"
       },
       {
-        "id": "01a232df-4b75-77ce-b1d8-9cadccd72553",
-        "day": "2026-11-30",
-        "start": "2026-11-30T10:08:00Z",
-        "end": "2026-11-30T10:13:00Z",
+        "id": "01a23b47-b219-72b7-aad0-561ad75e3b28",
+        "day": "2026-12-03",
+        "start": "2026-12-03T10:08:00Z",
+        "end": "2026-12-03T10:13:00Z",
         "activeMinutes": 4,
         "title": "timetrace-core — evidence.rs",
         "summary": "MAX_FRAMES. timetrace-core — evidence.rs",
@@ -619,14 +625,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.373Z",
-        "updatedAt": "2026-12-01T18:30:24.373Z"
+        "createdAt": "2026-12-03T09:41:24.121Z",
+        "updatedAt": "2026-12-03T09:41:24.121Z"
       },
       {
-        "id": "01a232df-4b78-77cf-be53-30f0460601a8",
-        "day": "2026-11-30",
-        "start": "2026-11-30T10:16:00Z",
-        "end": "2026-11-30T10:29:00Z",
+        "id": "01a23b47-b21a-75e8-904b-07bf4ca45177",
+        "day": "2026-12-03",
+        "start": "2026-12-03T10:16:00Z",
+        "end": "2026-12-03T10:29:00Z",
         "activeMinutes": 12,
         "title": "timetrace-core — evidence.rs",
         "summary": "dedupe by simhash. timetrace-core — evidence.rs",
@@ -651,14 +657,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.376Z",
-        "updatedAt": "2026-12-01T18:30:24.376Z"
+        "createdAt": "2026-12-03T09:41:24.122Z",
+        "updatedAt": "2026-12-03T09:41:24.122Z"
       },
       {
-        "id": "01a232df-4b89-73dc-a63d-d748f2b9743c",
-        "day": "2026-11-30",
-        "start": "2026-11-30T10:32:00Z",
-        "end": "2026-11-30T10:45:00Z",
+        "id": "01a23b47-b21a-75e8-904b-07c216f49cfe",
+        "day": "2026-12-03",
+        "start": "2026-12-03T10:32:00Z",
+        "end": "2026-12-03T10:45:00Z",
         "activeMinutes": 12,
         "title": "timetrace-core — evidence.rs",
         "summary": "MAX_FRAMES. timetrace-core — evidence.rs",
@@ -683,14 +689,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.393Z",
-        "updatedAt": "2026-12-01T18:30:24.393Z"
+        "createdAt": "2026-12-03T09:41:24.122Z",
+        "updatedAt": "2026-12-03T09:41:24.122Z"
       },
       {
-        "id": "01a232df-4b8b-7589-8131-7f511d7ad84b",
-        "day": "2026-11-30",
-        "start": "2026-11-30T10:48:00Z",
-        "end": "2026-11-30T10:57:00Z",
+        "id": "01a23b47-b21b-71fd-92e1-b9121f75a192",
+        "day": "2026-12-03",
+        "start": "2026-12-03T10:48:00Z",
+        "end": "2026-12-03T10:57:00Z",
         "activeMinutes": 8,
         "title": "timetrace-core — evidence.rs",
         "summary": "fn build(...) -> EvidencePack. timetrace-core — evidence.rs",
@@ -715,14 +721,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.395Z",
-        "updatedAt": "2026-12-01T18:30:24.395Z"
+        "createdAt": "2026-12-03T09:41:24.123Z",
+        "updatedAt": "2026-12-03T09:41:24.123Z"
       },
       {
-        "id": "01a232df-4b8d-715d-bafa-a4c4c11ca7aa",
-        "day": "2026-11-30",
-        "start": "2026-11-30T11:00:00Z",
-        "end": "2026-11-30T11:05:00Z",
+        "id": "01a23b47-b21c-7360-9a32-460fcd424fab",
+        "day": "2026-12-03",
+        "start": "2026-12-03T11:00:00Z",
+        "end": "2026-12-03T11:05:00Z",
         "activeMinutes": 4,
         "title": "timetrace-core — evidence.rs",
         "summary": "fn build(...) -> EvidencePack. timetrace-core — evidence.rs",
@@ -747,14 +753,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.397Z",
-        "updatedAt": "2026-12-01T18:30:24.397Z"
+        "createdAt": "2026-12-03T09:41:24.124Z",
+        "updatedAt": "2026-12-03T09:41:24.124Z"
       },
       {
-        "id": "01a232df-4b8d-715d-bafa-a4c5ff9ba0ff",
-        "day": "2026-11-30",
-        "start": "2026-11-30T11:08:00Z",
-        "end": "2026-11-30T11:13:00Z",
+        "id": "01a23b47-b21c-7360-9a32-4610ee7d17c4",
+        "day": "2026-12-03",
+        "start": "2026-12-03T11:08:00Z",
+        "end": "2026-12-03T11:13:00Z",
         "activeMinutes": 4,
         "title": "Timetrace — release checklist",
         "summary": "write migration notes. Timetrace — release checklist",
@@ -779,14 +785,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.397Z",
-        "updatedAt": "2026-12-01T18:30:24.397Z"
+        "createdAt": "2026-12-03T09:41:24.124Z",
+        "updatedAt": "2026-12-03T09:41:24.124Z"
       },
       {
-        "id": "01a232df-4b8f-7564-967d-0b2fb98b5c78",
-        "day": "2026-11-30",
-        "start": "2026-11-30T11:16:00Z",
-        "end": "2026-11-30T11:29:00Z",
+        "id": "01a23b47-b21c-7360-9a32-46145f3feed5",
+        "day": "2026-12-03",
+        "start": "2026-12-03T11:16:00Z",
+        "end": "2026-12-03T11:29:00Z",
         "activeMinutes": 12,
         "title": "Timetrace — release checklist",
         "summary": "sign the app. Timetrace — release checklist",
@@ -811,14 +817,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.399Z",
-        "updatedAt": "2026-12-01T18:30:24.399Z"
+        "createdAt": "2026-12-03T09:41:24.124Z",
+        "updatedAt": "2026-12-03T09:41:24.124Z"
       },
       {
-        "id": "01a232df-4b91-77a0-b5a1-609029121a4c",
-        "day": "2026-11-30",
-        "start": "2026-11-30T11:32:00Z",
-        "end": "2026-11-30T11:45:00Z",
+        "id": "01a23b47-b21d-7364-92c5-df969d5e29ba",
+        "day": "2026-12-03",
+        "start": "2026-12-03T11:32:00Z",
+        "end": "2026-12-03T11:45:00Z",
         "activeMinutes": 12,
         "title": "Timetrace — release checklist",
         "summary": "write migration notes. Timetrace — release checklist",
@@ -843,14 +849,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.401Z",
-        "updatedAt": "2026-12-01T18:30:24.401Z"
+        "createdAt": "2026-12-03T09:41:24.125Z",
+        "updatedAt": "2026-12-03T09:41:24.125Z"
       },
       {
-        "id": "01a232df-4b93-722a-b81b-dacb706d518c",
-        "day": "2026-11-30",
-        "start": "2026-11-30T11:48:00Z",
-        "end": "2026-11-30T11:57:00Z",
+        "id": "01a23b47-b21d-7364-92c5-df99144b798d",
+        "day": "2026-12-03",
+        "start": "2026-12-03T11:48:00Z",
+        "end": "2026-12-03T11:57:00Z",
         "activeMinutes": 8,
         "title": "Timetrace — release checklist",
         "summary": "macOS capture permissions. Timetrace — release checklist",
@@ -875,14 +881,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.403Z",
-        "updatedAt": "2026-12-01T18:30:24.403Z"
+        "createdAt": "2026-12-03T09:41:24.125Z",
+        "updatedAt": "2026-12-03T09:41:24.125Z"
       },
       {
-        "id": "01a232df-4b95-73e8-928f-ed79aa193602",
-        "day": "2026-11-30",
-        "start": "2026-11-30T12:00:00Z",
-        "end": "2026-11-30T12:13:00Z",
+        "id": "01a23b47-b21e-71af-b3a4-47498315e3e9",
+        "day": "2026-12-03",
+        "start": "2026-12-03T12:00:00Z",
+        "end": "2026-12-03T12:13:00Z",
         "activeMinutes": 12,
         "title": "Timetrace — release checklist",
         "summary": "macOS capture permissions. Timetrace — release checklist",
@@ -907,14 +913,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.405Z",
-        "updatedAt": "2026-12-01T18:30:24.405Z"
+        "createdAt": "2026-12-03T09:41:24.126Z",
+        "updatedAt": "2026-12-03T09:41:24.126Z"
       },
       {
-        "id": "01a232df-4b97-72c2-8e19-a15ccfdeaa14",
-        "day": "2026-11-30",
-        "start": "2026-11-30T12:16:00Z",
-        "end": "2026-11-30T12:29:00Z",
+        "id": "01a23b47-b21f-7681-a8c6-08a398624e7b",
+        "day": "2026-12-03",
+        "start": "2026-12-03T12:16:00Z",
+        "end": "2026-12-03T12:29:00Z",
         "activeMinutes": 12,
         "title": "Timetrace — release checklist",
         "summary": "sign the app. Timetrace — release checklist",
@@ -939,14 +945,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.407Z",
-        "updatedAt": "2026-12-01T18:30:24.407Z"
+        "createdAt": "2026-12-03T09:41:24.127Z",
+        "updatedAt": "2026-12-03T09:41:24.127Z"
       },
       {
-        "id": "01a232df-4b99-75b4-a289-0e49e4e2d938",
-        "day": "2026-11-30",
-        "start": "2026-11-30T12:32:00Z",
-        "end": "2026-11-30T12:37:00Z",
+        "id": "01a23b47-b21f-7681-a8c6-08a6725af2e6",
+        "day": "2026-12-03",
+        "start": "2026-12-03T12:32:00Z",
+        "end": "2026-12-03T12:37:00Z",
         "activeMinutes": 4,
         "title": "Timetrace — release checklist",
         "summary": "write migration notes. Timetrace — release checklist",
@@ -971,14 +977,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.409Z",
-        "updatedAt": "2026-12-01T18:30:24.409Z"
+        "createdAt": "2026-12-03T09:41:24.127Z",
+        "updatedAt": "2026-12-03T09:41:24.127Z"
       },
       {
-        "id": "01a232df-4b99-75b4-a289-0e4a78eae518",
-        "day": "2026-11-30",
-        "start": "2026-11-30T12:40:00Z",
-        "end": "2026-11-30T12:45:00Z",
+        "id": "01a23b47-b21f-7681-a8c6-08a7bb95e4ce",
+        "day": "2026-12-03",
+        "start": "2026-12-03T12:40:00Z",
+        "end": "2026-12-03T12:45:00Z",
         "activeMinutes": 4,
         "title": "timetrace-desktop — src/main.rs",
         "summary": "day view. timetrace-desktop — src/main.rs",
@@ -1003,14 +1009,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.409Z",
-        "updatedAt": "2026-12-01T18:30:24.409Z"
+        "createdAt": "2026-12-03T09:41:24.127Z",
+        "updatedAt": "2026-12-03T09:41:24.127Z"
       },
       {
-        "id": "01a232df-4b9b-7288-b372-7823336565f4",
-        "day": "2026-11-30",
-        "start": "2026-11-30T12:48:00Z",
-        "end": "2026-11-30T12:57:00Z",
+        "id": "01a23b47-b220-7219-ad69-b86dddbb5e78",
+        "day": "2026-12-03",
+        "start": "2026-12-03T12:48:00Z",
+        "end": "2026-12-03T12:57:00Z",
         "activeMinutes": 8,
         "title": "timetrace-desktop — src/main.rs",
         "summary": "Rune app skeleton. timetrace-desktop — src/main.rs",
@@ -1035,14 +1041,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.411Z",
-        "updatedAt": "2026-12-01T18:30:24.411Z"
+        "createdAt": "2026-12-03T09:41:24.128Z",
+        "updatedAt": "2026-12-03T09:41:24.128Z"
       },
       {
-        "id": "01a232df-4b9d-7186-bf3d-7db121e6b40c",
-        "day": "2026-11-30",
-        "start": "2026-11-30T13:00:00Z",
-        "end": "2026-11-30T13:13:00Z",
+        "id": "01a23b47-b220-7219-ad69-b8705682c874",
+        "day": "2026-12-03",
+        "start": "2026-12-03T13:00:00Z",
+        "end": "2026-12-03T13:13:00Z",
         "activeMinutes": 12,
         "title": "timetrace-desktop — src/main.rs",
         "summary": "Rune app skeleton. timetrace-desktop — src/main.rs",
@@ -1067,14 +1073,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.413Z",
-        "updatedAt": "2026-12-01T18:30:24.413Z"
+        "createdAt": "2026-12-03T09:41:24.128Z",
+        "updatedAt": "2026-12-03T09:41:24.128Z"
       },
       {
-        "id": "01a232df-4b9f-76f3-b608-c3a794cfe6c9",
-        "day": "2026-11-30",
-        "start": "2026-11-30T13:16:00Z",
-        "end": "2026-11-30T13:29:00Z",
+        "id": "01a23b47-b221-7272-acd7-fb501e57cb0e",
+        "day": "2026-12-03",
+        "start": "2026-12-03T13:16:00Z",
+        "end": "2026-12-03T13:29:00Z",
         "activeMinutes": 12,
         "title": "timetrace-desktop — src/main.rs",
         "summary": "day view. timetrace-desktop — src/main.rs",
@@ -1099,14 +1105,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.415Z",
-        "updatedAt": "2026-12-01T18:30:24.415Z"
+        "createdAt": "2026-12-03T09:41:24.129Z",
+        "updatedAt": "2026-12-03T09:41:24.129Z"
       },
       {
-        "id": "01a232df-4ba1-7495-807c-82ec0f7fc4d6",
-        "day": "2026-11-30",
-        "start": "2026-11-30T13:32:00Z",
-        "end": "2026-11-30T13:37:00Z",
+        "id": "01a23b47-b222-7717-b55a-01aa678432e5",
+        "day": "2026-12-03",
+        "start": "2026-12-03T13:32:00Z",
+        "end": "2026-12-03T13:37:00Z",
         "activeMinutes": 4,
         "title": "timetrace-desktop — src/main.rs",
         "summary": "API client. timetrace-desktop — src/main.rs",
@@ -1131,14 +1137,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.417Z",
-        "updatedAt": "2026-12-01T18:30:24.417Z"
+        "createdAt": "2026-12-03T09:41:24.130Z",
+        "updatedAt": "2026-12-03T09:41:24.130Z"
       },
       {
-        "id": "01a232df-4ba1-7495-807c-82ed3d0d00e7",
-        "day": "2026-11-30",
-        "start": "2026-11-30T13:40:00Z",
-        "end": "2026-11-30T13:45:00Z",
+        "id": "01a23b47-b222-7717-b55a-01ab4f51f96d",
+        "day": "2026-12-03",
+        "start": "2026-12-03T13:40:00Z",
+        "end": "2026-12-03T13:45:00Z",
         "activeMinutes": 4,
         "title": "#design",
         "summary": "Выглядит лучше на 13 дюймах. #design",
@@ -1163,14 +1169,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.417Z",
-        "updatedAt": "2026-12-01T18:30:24.417Z"
+        "createdAt": "2026-12-03T09:41:24.130Z",
+        "updatedAt": "2026-12-03T09:41:24.130Z"
       },
       {
-        "id": "01a232df-4ba3-73ca-96ec-355ecaf319ce",
-        "day": "2026-11-30",
-        "start": "2026-11-30T13:48:00Z",
-        "end": "2026-11-30T13:57:00Z",
+        "id": "01a23b47-b222-7717-b55a-01afb41bd886",
+        "day": "2026-12-03",
+        "start": "2026-12-03T13:48:00Z",
+        "end": "2026-12-03T13:57:00Z",
         "activeMinutes": 8,
         "title": "#design",
         "summary": "Выглядит лучше на 13 дюймах. #design",
@@ -1195,14 +1201,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.419Z",
-        "updatedAt": "2026-12-01T18:30:24.419Z"
+        "createdAt": "2026-12-03T09:41:24.130Z",
+        "updatedAt": "2026-12-03T09:41:24.130Z"
       },
       {
-        "id": "01a232df-4ba5-7649-bb12-3d8353ffa3bf",
-        "day": "2026-11-30",
-        "start": "2026-11-30T14:00:00Z",
-        "end": "2026-11-30T14:13:00Z",
+        "id": "01a23b47-b223-728d-a04c-8804d1f13b53",
+        "day": "2026-12-03",
+        "start": "2026-12-03T14:00:00Z",
+        "end": "2026-12-03T14:13:00Z",
         "activeMinutes": 12,
         "title": "#design",
         "summary": "Перенесли макет в компактный режим. #design",
@@ -1227,14 +1233,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.421Z",
-        "updatedAt": "2026-12-01T18:30:24.421Z"
+        "createdAt": "2026-12-03T09:41:24.131Z",
+        "updatedAt": "2026-12-03T09:41:24.131Z"
       },
       {
-        "id": "01a232df-4ba7-71de-acf9-3f1d51105292",
-        "day": "2026-11-30",
-        "start": "2026-11-30T14:16:00Z",
-        "end": "2026-11-30T14:25:00Z",
+        "id": "01a23b47-b223-728d-a04c-880792d79228",
+        "day": "2026-12-03",
+        "start": "2026-12-03T14:16:00Z",
+        "end": "2026-12-03T14:25:00Z",
         "activeMinutes": 8,
         "title": "#design",
         "summary": "Перенесли макет в компактный режим. #design",
@@ -1259,14 +1265,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.423Z",
-        "updatedAt": "2026-12-01T18:30:24.423Z"
+        "createdAt": "2026-12-03T09:41:24.131Z",
+        "updatedAt": "2026-12-03T09:41:24.131Z"
       },
       {
-        "id": "01a232df-4ba7-71de-acf9-3f1e7d37846c",
-        "day": "2026-11-30",
-        "start": "2026-11-30T14:28:00Z",
-        "end": "2026-11-30T14:29:00Z",
+        "id": "01a23b47-b223-728d-a04c-88080af44915",
+        "day": "2026-12-03",
+        "start": "2026-12-03T14:28:00Z",
+        "end": "2026-12-03T14:29:00Z",
         "activeMinutes": 1,
         "title": "timetrace-core — journal/worker.rs",
         "summary": "cargo test -p timetrace-core journal. timetrace-core — journal/worker.rs",
@@ -1290,14 +1296,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.423Z",
-        "updatedAt": "2026-12-01T18:30:24.423Z"
+        "createdAt": "2026-12-03T09:41:24.131Z",
+        "updatedAt": "2026-12-03T09:41:24.131Z"
       },
       {
-        "id": "01a232df-4baa-7344-8bab-a90f5d08678f",
-        "day": "2026-11-30",
-        "start": "2026-11-30T14:32:00Z",
-        "end": "2026-11-30T14:45:00Z",
+        "id": "01a23b47-b224-745e-b9e1-2be17af0ecc6",
+        "day": "2026-12-03",
+        "start": "2026-12-03T14:32:00Z",
+        "end": "2026-12-03T14:45:00Z",
         "activeMinutes": 12,
         "title": "timetrace-core — journal/worker.rs",
         "summary": "model output failed validation. timetrace-core — journal/worker.rs",
@@ -1322,14 +1328,14 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.426Z",
-        "updatedAt": "2026-12-01T18:30:24.426Z"
+        "createdAt": "2026-12-03T09:41:24.132Z",
+        "updatedAt": "2026-12-03T09:41:24.132Z"
       },
       {
-        "id": "01a232df-4bac-7072-a348-cd161ad3c266",
-        "day": "2026-11-30",
-        "start": "2026-11-30T14:48:00Z",
-        "end": "2026-11-30T14:57:00Z",
+        "id": "01a23b47-b224-745e-b9e1-2be4dc4581fe",
+        "day": "2026-12-03",
+        "start": "2026-12-03T14:48:00Z",
+        "end": "2026-12-03T14:57:00Z",
         "activeMinutes": 8,
         "title": "timetrace-core — journal/worker.rs",
         "summary": "fn process_window(...). timetrace-core — journal/worker.rs",
@@ -1354,12 +1360,12 @@
         "userTitle": null,
         "userCategory": null,
         "userLocked": false,
-        "createdAt": "2026-12-01T18:30:24.428Z",
-        "updatedAt": "2026-12-01T18:30:24.428Z"
+        "createdAt": "2026-12-03T09:41:24.132Z",
+        "updatedAt": "2026-12-03T09:41:24.132Z"
       }
     ],
     "recap": {
-      "day": "2026-11-30",
+      "day": "2026-12-03",
       "summary": "42 карточек, 6 ч 18 мин в работе.",
       "done": [
         "timetrace-core — journal/worker.rs — 13 мин",
@@ -1374,12 +1380,12 @@
         "focus": "6 ч в работе",
         "distraction": "36 мин отвлечений"
       },
-      "cardsHash": "908fe72845c1d7adc59d3397498a64b62926972548828eed6d67d783e69f96a9",
+      "cardsHash": "82af2d3027397da60c5fc31b75b00022ece59e18793a40a2a7414b08482043d7",
       "status": "ready",
       "model": "mock",
       "promptVersion": "recap-v1",
       "error": null,
-      "generatedAt": "2026-12-01T18:30:24.444Z"
+      "generatedAt": "2026-12-03T09:39:10.273Z"
     },
     "categories": [
       {
@@ -1429,6 +1435,2184 @@
       }
     ],
     "activeMinutes": 342,
-    "distractionMinutes": 32
-  }
+    "distractionMinutes": 32,
+    "stats": {
+      "activeMinutes": 342,
+      "distractionMinutes": 32,
+      "idleMinutes": 0,
+      "systemMinutes": 0,
+      "cards": 42,
+      "switches": 7,
+      "longestFocusMinutes": 209,
+      "firstAt": "2026-12-03T06:00:00Z",
+      "lastAt": "2026-12-03T14:57:00Z",
+      "byCategory": [
+        {
+          "id": "work",
+          "name": "Work",
+          "color": "#B984FF",
+          "minutes": 298,
+          "cards": 33
+        },
+        {
+          "id": "personal",
+          "name": "Personal",
+          "color": "#6AADFF",
+          "minutes": 44,
+          "cards": 5
+        },
+        {
+          "id": "distraction",
+          "name": "Distraction",
+          "color": "#FF5950",
+          "minutes": 32,
+          "cards": 4
+        }
+      ],
+      "byApp": [
+        {
+          "app": "Code",
+          "minutes": 169,
+          "cards": 19
+        },
+        {
+          "app": "Figma",
+          "minutes": 65,
+          "cards": 7
+        },
+        {
+          "app": "Notes",
+          "minutes": 64,
+          "cards": 7
+        },
+        {
+          "app": "Slack",
+          "minutes": 32,
+          "cards": 4
+        },
+        {
+          "app": "YouTube",
+          "minutes": 32,
+          "cards": 4
+        },
+        {
+          "app": "Telegram",
+          "minutes": 12,
+          "cards": 1
+        }
+      ],
+      "focusBlocks": [
+        {
+          "start": "2026-12-03T06:00:00Z",
+          "end": "2026-12-03T07:29:00Z",
+          "minutes": 89,
+          "title": "timetrace-core — journal/worker.rs"
+        },
+        {
+          "start": "2026-12-03T07:48:00Z",
+          "end": "2026-12-03T09:17:00Z",
+          "minutes": 89,
+          "title": "Timetrace — day timeline"
+        },
+        {
+          "start": "2026-12-03T10:08:00Z",
+          "end": "2026-12-03T13:37:00Z",
+          "minutes": 209,
+          "title": "timetrace-core — evidence.rs"
+        },
+        {
+          "start": "2026-12-03T14:28:00Z",
+          "end": "2026-12-03T14:57:00Z",
+          "minutes": 29,
+          "title": "timetrace-core — journal/worker.rs"
+        }
+      ]
+    }
+  },
+  "timeline": {
+    "day": "2026-12-03",
+    "spans": [
+      {
+        "start": "2026-12-03T06:00:00Z",
+        "end": "2026-12-03T06:13:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b20d-7005-9320-94e48ed22903",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T06:13:00Z",
+        "end": "2026-12-03T06:16:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T06:16:00Z",
+        "end": "2026-12-03T06:29:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b20d-7005-9320-94e7f549a1f3",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T06:29:00Z",
+        "end": "2026-12-03T06:32:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T06:32:00Z",
+        "end": "2026-12-03T06:45:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b20e-7166-903b-a87805c1beaa",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T06:45:00Z",
+        "end": "2026-12-03T06:48:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T06:48:00Z",
+        "end": "2026-12-03T06:57:00Z",
+        "minutes": 8,
+        "kind": "card",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b20e-7166-903b-a87b43f0f433",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T06:57:00Z",
+        "end": "2026-12-03T07:00:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T07:00:00Z",
+        "end": "2026-12-03T07:13:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b20f-7430-a61e-796748d0ef30",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T07:13:00Z",
+        "end": "2026-12-03T07:16:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T07:16:00Z",
+        "end": "2026-12-03T07:29:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b20f-7430-a61e-796a3240eb39",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T07:29:00Z",
+        "end": "2026-12-03T07:32:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T07:32:00Z",
+        "end": "2026-12-03T07:45:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "Рабочий чат",
+        "app": "Telegram",
+        "window": null,
+        "category": "personal",
+        "cardId": "01a23b47-b210-75f8-a034-ff455e8df02f",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T07:45:00Z",
+        "end": "2026-12-03T07:48:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T07:48:00Z",
+        "end": "2026-12-03T07:57:00Z",
+        "minutes": 8,
+        "kind": "card",
+        "title": "Timetrace — day timeline",
+        "app": "Figma",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b211-7011-a3b9-251a209dd7f7",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T07:57:00Z",
+        "end": "2026-12-03T08:00:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T08:00:00Z",
+        "end": "2026-12-03T08:13:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "Timetrace — day timeline",
+        "app": "Figma",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b211-7011-a3b9-251da84eec59",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T08:13:00Z",
+        "end": "2026-12-03T08:16:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T08:16:00Z",
+        "end": "2026-12-03T08:29:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "Timetrace — day timeline",
+        "app": "Figma",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b214-712c-9ccd-376e80e7da9c",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T08:29:00Z",
+        "end": "2026-12-03T08:32:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T08:32:00Z",
+        "end": "2026-12-03T08:45:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "Timetrace — day timeline",
+        "app": "Figma",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b214-712c-9ccd-377191b063b0",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T08:45:00Z",
+        "end": "2026-12-03T08:48:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T08:48:00Z",
+        "end": "2026-12-03T08:57:00Z",
+        "minutes": 8,
+        "kind": "card",
+        "title": "Timetrace — day timeline",
+        "app": "Figma",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b215-70ec-8b28-e55cf90c9234",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T08:57:00Z",
+        "end": "2026-12-03T09:00:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T09:00:00Z",
+        "end": "2026-12-03T09:13:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "Timetrace — day timeline",
+        "app": "Figma",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b216-75bc-bb66-1b54ffb4d14a",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T09:13:00Z",
+        "end": "2026-12-03T09:16:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T09:16:00Z",
+        "end": "2026-12-03T09:17:00Z",
+        "minutes": 1,
+        "kind": "card",
+        "title": "Timetrace — day timeline",
+        "app": "Figma",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b216-75bc-bb66-1b579b920de7",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T09:17:00Z",
+        "end": "2026-12-03T09:20:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T09:20:00Z",
+        "end": "2026-12-03T09:29:00Z",
+        "minutes": 8,
+        "kind": "card",
+        "title": "Rust GUI frameworks in 2026",
+        "app": "YouTube",
+        "window": null,
+        "category": "distraction",
+        "cardId": "01a23b47-b216-75bc-bb66-1b584499dc42",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T09:29:00Z",
+        "end": "2026-12-03T09:32:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T09:32:00Z",
+        "end": "2026-12-03T09:45:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "Rust GUI frameworks in 2026",
+        "app": "YouTube",
+        "window": null,
+        "category": "distraction",
+        "cardId": "01a23b45-a72f-73ad-888d-86d0a853dad6",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T09:45:00Z",
+        "end": "2026-12-03T09:48:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T09:48:00Z",
+        "end": "2026-12-03T09:57:00Z",
+        "minutes": 8,
+        "kind": "card",
+        "title": "Rust GUI frameworks in 2026",
+        "app": "YouTube",
+        "window": null,
+        "category": "distraction",
+        "cardId": "01a23b47-b218-7482-9f29-7cdcd1effaf9",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T09:57:00Z",
+        "end": "2026-12-03T10:00:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T10:00:00Z",
+        "end": "2026-12-03T10:05:00Z",
+        "minutes": 4,
+        "kind": "card",
+        "title": "Rust GUI frameworks in 2026",
+        "app": "YouTube",
+        "window": null,
+        "category": "distraction",
+        "cardId": "01a23b47-b219-72b7-aad0-5619f5facea4",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T10:05:00Z",
+        "end": "2026-12-03T10:08:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T10:08:00Z",
+        "end": "2026-12-03T10:13:00Z",
+        "minutes": 4,
+        "kind": "card",
+        "title": "timetrace-core — evidence.rs",
+        "app": "Code",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b219-72b7-aad0-561ad75e3b28",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T10:13:00Z",
+        "end": "2026-12-03T10:16:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T10:16:00Z",
+        "end": "2026-12-03T10:29:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "timetrace-core — evidence.rs",
+        "app": "Code",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b21a-75e8-904b-07bf4ca45177",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T10:29:00Z",
+        "end": "2026-12-03T10:32:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T10:32:00Z",
+        "end": "2026-12-03T10:45:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "timetrace-core — evidence.rs",
+        "app": "Code",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b21a-75e8-904b-07c216f49cfe",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T10:45:00Z",
+        "end": "2026-12-03T10:48:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T10:48:00Z",
+        "end": "2026-12-03T10:57:00Z",
+        "minutes": 8,
+        "kind": "card",
+        "title": "timetrace-core — evidence.rs",
+        "app": "Code",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b21b-71fd-92e1-b9121f75a192",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T10:57:00Z",
+        "end": "2026-12-03T11:00:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T11:00:00Z",
+        "end": "2026-12-03T11:05:00Z",
+        "minutes": 4,
+        "kind": "card",
+        "title": "timetrace-core — evidence.rs",
+        "app": "Code",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b21c-7360-9a32-460fcd424fab",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T11:05:00Z",
+        "end": "2026-12-03T11:08:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T11:08:00Z",
+        "end": "2026-12-03T11:13:00Z",
+        "minutes": 4,
+        "kind": "card",
+        "title": "Timetrace — release checklist",
+        "app": "Notes",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b21c-7360-9a32-4610ee7d17c4",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T11:13:00Z",
+        "end": "2026-12-03T11:16:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T11:16:00Z",
+        "end": "2026-12-03T11:29:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "Timetrace — release checklist",
+        "app": "Notes",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b21c-7360-9a32-46145f3feed5",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T11:29:00Z",
+        "end": "2026-12-03T11:32:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T11:32:00Z",
+        "end": "2026-12-03T11:45:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "Timetrace — release checklist",
+        "app": "Notes",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b21d-7364-92c5-df969d5e29ba",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T11:45:00Z",
+        "end": "2026-12-03T11:48:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T11:48:00Z",
+        "end": "2026-12-03T11:57:00Z",
+        "minutes": 8,
+        "kind": "card",
+        "title": "Timetrace — release checklist",
+        "app": "Notes",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b21d-7364-92c5-df99144b798d",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T11:57:00Z",
+        "end": "2026-12-03T12:00:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T12:00:00Z",
+        "end": "2026-12-03T12:13:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "Timetrace — release checklist",
+        "app": "Notes",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b21e-71af-b3a4-47498315e3e9",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T12:13:00Z",
+        "end": "2026-12-03T12:16:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T12:16:00Z",
+        "end": "2026-12-03T12:29:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "Timetrace — release checklist",
+        "app": "Notes",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b21f-7681-a8c6-08a398624e7b",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T12:29:00Z",
+        "end": "2026-12-03T12:32:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T12:32:00Z",
+        "end": "2026-12-03T12:37:00Z",
+        "minutes": 4,
+        "kind": "card",
+        "title": "Timetrace — release checklist",
+        "app": "Notes",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b21f-7681-a8c6-08a6725af2e6",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T12:37:00Z",
+        "end": "2026-12-03T12:40:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T12:40:00Z",
+        "end": "2026-12-03T12:45:00Z",
+        "minutes": 4,
+        "kind": "card",
+        "title": "timetrace-desktop — src/main.rs",
+        "app": "Code",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b21f-7681-a8c6-08a7bb95e4ce",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T12:45:00Z",
+        "end": "2026-12-03T12:48:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T12:48:00Z",
+        "end": "2026-12-03T12:57:00Z",
+        "minutes": 8,
+        "kind": "card",
+        "title": "timetrace-desktop — src/main.rs",
+        "app": "Code",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b220-7219-ad69-b86dddbb5e78",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T12:57:00Z",
+        "end": "2026-12-03T13:00:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T13:00:00Z",
+        "end": "2026-12-03T13:13:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "timetrace-desktop — src/main.rs",
+        "app": "Code",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b220-7219-ad69-b8705682c874",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T13:13:00Z",
+        "end": "2026-12-03T13:16:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T13:16:00Z",
+        "end": "2026-12-03T13:29:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "timetrace-desktop — src/main.rs",
+        "app": "Code",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b221-7272-acd7-fb501e57cb0e",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T13:29:00Z",
+        "end": "2026-12-03T13:32:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T13:32:00Z",
+        "end": "2026-12-03T13:37:00Z",
+        "minutes": 4,
+        "kind": "card",
+        "title": "timetrace-desktop — src/main.rs",
+        "app": "Code",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b222-7717-b55a-01aa678432e5",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T13:37:00Z",
+        "end": "2026-12-03T13:40:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T13:40:00Z",
+        "end": "2026-12-03T13:45:00Z",
+        "minutes": 4,
+        "kind": "card",
+        "title": "#design",
+        "app": "Slack",
+        "window": null,
+        "category": "personal",
+        "cardId": "01a23b47-b222-7717-b55a-01ab4f51f96d",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T13:45:00Z",
+        "end": "2026-12-03T13:48:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T13:48:00Z",
+        "end": "2026-12-03T13:57:00Z",
+        "minutes": 8,
+        "kind": "card",
+        "title": "#design",
+        "app": "Slack",
+        "window": null,
+        "category": "personal",
+        "cardId": "01a23b47-b222-7717-b55a-01afb41bd886",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T13:57:00Z",
+        "end": "2026-12-03T14:00:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T14:00:00Z",
+        "end": "2026-12-03T14:13:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "#design",
+        "app": "Slack",
+        "window": null,
+        "category": "personal",
+        "cardId": "01a23b47-b223-728d-a04c-8804d1f13b53",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T14:13:00Z",
+        "end": "2026-12-03T14:16:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T14:16:00Z",
+        "end": "2026-12-03T14:25:00Z",
+        "minutes": 8,
+        "kind": "card",
+        "title": "#design",
+        "app": "Slack",
+        "window": null,
+        "category": "personal",
+        "cardId": "01a23b47-b223-728d-a04c-880792d79228",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T14:25:00Z",
+        "end": "2026-12-03T14:28:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T14:28:00Z",
+        "end": "2026-12-03T14:29:00Z",
+        "minutes": 1,
+        "kind": "card",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b223-728d-a04c-88080af44915",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T14:29:00Z",
+        "end": "2026-12-03T14:32:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T14:32:00Z",
+        "end": "2026-12-03T14:45:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b224-745e-b9e1-2be17af0ecc6",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T14:45:00Z",
+        "end": "2026-12-03T14:48:00Z",
+        "minutes": 3,
+        "kind": "raw",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": "timetrace-core — journal/worker.rs",
+        "category": null,
+        "cardId": null,
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T14:48:00Z",
+        "end": "2026-12-03T14:57:00Z",
+        "minutes": 8,
+        "kind": "card",
+        "title": "timetrace-core — journal/worker.rs",
+        "app": "Code",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b224-745e-b9e1-2be4dc4581fe",
+        "idle": false
+      }
+    ],
+    "gaps": [],
+    "events": [
+      { "at": "2026-12-03T05:52:00Z", "kind": "recording_started", "detail": "engine started" },
+      { "at": "2026-12-03T07:42:00Z", "kind": "recording_paused", "detail": "" },
+      { "at": "2026-12-03T08:06:00Z", "kind": "recording_resumed", "detail": "" },
+      { "at": "2026-12-03T09:14:00Z", "kind": "screen_locked", "detail": "" },
+      { "at": "2026-12-03T09:21:00Z", "kind": "screen_unlocked", "detail": "" },
+      { "at": "2026-12-03T11:40:00Z", "kind": "sleep", "detail": "" },
+      { "at": "2026-12-03T12:10:00Z", "kind": "wake", "detail": "" },
+      { "at": "2026-12-03T14:52:00Z", "kind": "recording_stopped", "detail": "engine stopped" }
+    ],    "firstAt": "2026-12-03T06:00:00Z",
+    "lastAt": "2026-12-03T14:56:00Z"
+  },
+  "dashboard": {
+    "days": [
+      {
+        "day": "2026-11-27",
+        "activeMinutes": 342,
+        "distractionMinutes": 32,
+        "cards": 42,
+        "firstAt": "2026-11-27T06:00:00Z",
+        "lastAt": "2026-11-27T14:57:00Z"
+      },
+      {
+        "day": "2026-11-28",
+        "activeMinutes": 342,
+        "distractionMinutes": 32,
+        "cards": 42,
+        "firstAt": "2026-11-28T06:00:00Z",
+        "lastAt": "2026-11-28T14:57:00Z"
+      },
+      {
+        "day": "2026-11-29",
+        "activeMinutes": 342,
+        "distractionMinutes": 32,
+        "cards": 42,
+        "firstAt": "2026-11-29T06:00:00Z",
+        "lastAt": "2026-11-29T14:57:00Z"
+      },
+      {
+        "day": "2026-11-30",
+        "activeMinutes": 342,
+        "distractionMinutes": 32,
+        "cards": 42,
+        "firstAt": "2026-11-30T06:00:00Z",
+        "lastAt": "2026-11-30T14:57:00Z"
+      },
+      {
+        "day": "2026-12-01",
+        "activeMinutes": 342,
+        "distractionMinutes": 32,
+        "cards": 42,
+        "firstAt": "2026-12-01T06:00:00Z",
+        "lastAt": "2026-12-01T14:57:00Z"
+      },
+      {
+        "day": "2026-12-02",
+        "activeMinutes": 342,
+        "distractionMinutes": 32,
+        "cards": 42,
+        "firstAt": "2026-12-02T06:00:00Z",
+        "lastAt": "2026-12-02T14:57:00Z"
+      },
+      {
+        "day": "2026-12-03",
+        "activeMinutes": 342,
+        "distractionMinutes": 32,
+        "cards": 42,
+        "firstAt": "2026-12-03T06:00:00Z",
+        "lastAt": "2026-12-03T14:57:00Z"
+      }
+    ],
+    "byCategory": [
+      {
+        "id": "work",
+        "name": "Work",
+        "color": "#B984FF",
+        "minutes": 2086,
+        "cards": 231
+      },
+      {
+        "id": "personal",
+        "name": "Personal",
+        "color": "#6AADFF",
+        "minutes": 308,
+        "cards": 35
+      },
+      {
+        "id": "distraction",
+        "name": "Distraction",
+        "color": "#FF5950",
+        "minutes": 224,
+        "cards": 28
+      }
+    ],
+    "byApp": [
+      {
+        "app": "Code",
+        "minutes": 1183,
+        "cards": 133
+      },
+      {
+        "app": "Figma",
+        "minutes": 455,
+        "cards": 49
+      },
+      {
+        "app": "Notes",
+        "minutes": 448,
+        "cards": 49
+      },
+      {
+        "app": "YouTube",
+        "minutes": 224,
+        "cards": 28
+      },
+      {
+        "app": "Slack",
+        "minutes": 224,
+        "cards": 28
+      },
+      {
+        "app": "Telegram",
+        "minutes": 84,
+        "cards": 7
+      }
+    ],
+    "heatmap": [
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        15,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        15,
+        15,
+        15,
+        17,
+        15,
+        15,
+        15,
+        15,
+        15,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    ],
+    "switches": 49,
+    "longestFocusMinutes": 209
+  },
+  "focus": {
+    "intention": null,
+    "relation": "unknown",
+    "confidence": 0.0,
+    "reason": "Поставьте цель на день, и я начну сравнивать с ней активность.",
+    "observedAt": "2026-12-03T09:45:00Z",
+    "current": {
+      "id": "01a23b45-a72f-73ad-888d-86d0a853dad6",
+      "day": "2026-12-03",
+      "start": "2026-12-03T09:32:00Z",
+      "end": "2026-12-03T09:45:00Z",
+      "activeMinutes": 12,
+      "title": "Rust GUI frameworks in 2026",
+      "summary": "12:41. Rust GUI frameworks in 2026",
+      "detailedSummary": "YouTube: Rust GUI frameworks in 2026",
+      "category": "distraction",
+      "subcategory": null,
+      "facts": [
+        "12:41",
+        "Rust GUI frameworks in 2026",
+        "Recommended for you"
+      ],
+      "conversations": [],
+      "distractions": [],
+      "apps": {
+        "primary": "YouTube",
+        "secondary": null
+      },
+      "relation": "unknown",
+      "state": "final",
+      "producer": "mock",
+      "promptVersion": "cards-v1",
+      "userTitle": null,
+      "userCategory": null,
+      "userLocked": false,
+      "createdAt": "2026-12-03T09:39:10.255Z",
+      "updatedAt": "2026-12-03T09:39:10.255Z"
+    },
+    "recent": [
+      {
+        "start": "2026-12-03T08:48:00Z",
+        "end": "2026-12-03T08:57:00Z",
+        "minutes": 8,
+        "kind": "card",
+        "title": "Timetrace — day timeline",
+        "app": "Figma",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b215-70ec-8b28-e55cf90c9234",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T09:00:00Z",
+        "end": "2026-12-03T09:13:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "Timetrace — day timeline",
+        "app": "Figma",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b216-75bc-bb66-1b54ffb4d14a",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T09:16:00Z",
+        "end": "2026-12-03T09:17:00Z",
+        "minutes": 1,
+        "kind": "card",
+        "title": "Timetrace — day timeline",
+        "app": "Figma",
+        "window": null,
+        "category": "work",
+        "cardId": "01a23b47-b216-75bc-bb66-1b579b920de7",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T09:20:00Z",
+        "end": "2026-12-03T09:29:00Z",
+        "minutes": 8,
+        "kind": "card",
+        "title": "Rust GUI frameworks in 2026",
+        "app": "YouTube",
+        "window": null,
+        "category": "distraction",
+        "cardId": "01a23b47-b216-75bc-bb66-1b584499dc42",
+        "idle": false
+      },
+      {
+        "start": "2026-12-03T09:32:00Z",
+        "end": "2026-12-03T09:45:00Z",
+        "minutes": 12,
+        "kind": "card",
+        "title": "Rust GUI frameworks in 2026",
+        "app": "YouTube",
+        "window": null,
+        "category": "distraction",
+        "cardId": "01a23b45-a72f-73ad-888d-86d0a853dad6",
+        "idle": false
+      }
+    ]
+  },
+  "meetings": [],
+  "settings": {
+    "dataDir": "/Users/me/.timetrace",
+    "configPath": "/Users/me/.timetrace/config.json",
+    "apiBind": "127.0.0.1:7799",
+    "model": "opencode_go::deepseek-v4.1-flash",
+    "provider": "mock",
+    "llmReady": true,
+    "captureEnabled": true,
+    "paused": false,
+    "intervalSecs": 20,
+    "idleIntervalSecs": 120,
+    "keepSnapshots": true,
+    "allowOcr": true,
+    "excludedApps": [
+      "1Password",
+      "Keychain Access"
+    ],
+    "excludedUrlPatterns": [
+      "*/bank*",
+      "*password*"
+    ],
+    "journalEnabled": true,
+    "windowMinutes": 15,
+    "trailingMinutes": 45,
+    "dayStartHour": 4,
+    "mediaDays": 30,
+    "snapshotMaxGb": 8.0,
+    "categories": [
+      {
+        "id": "work",
+        "name": "Work",
+        "color": "#B984FF",
+        "description": "Работа и учёба: строить, писать, анализировать",
+        "isIdle": false,
+        "isSystem": true,
+        "sortOrder": 0
+      },
+      {
+        "id": "personal",
+        "name": "Personal",
+        "color": "#6AADFF",
+        "description": "Личные дела, админ, сообщения вне работы",
+        "isIdle": false,
+        "isSystem": true,
+        "sortOrder": 1
+      },
+      {
+        "id": "distraction",
+        "name": "Distraction",
+        "color": "#FF5950",
+        "description": "Ленты, видео и прочие незапланированные отвлечения",
+        "isIdle": false,
+        "isSystem": true,
+        "sortOrder": 2
+      },
+      {
+        "id": "idle",
+        "name": "Idle",
+        "color": "#A0AEC0",
+        "description": "Экран включён, но ничего не происходило",
+        "isIdle": true,
+        "isSystem": true,
+        "sortOrder": 3
+      },
+      {
+        "id": "system",
+        "name": "System",
+        "color": "#78786F",
+        "description": "Отрезок не удалось интерпретировать",
+        "isIdle": false,
+        "isSystem": true,
+        "sortOrder": 4
+      }
+    ],
+    "apps": [
+      "Code",
+      "Notes",
+      "Figma",
+      "YouTube",
+      "Slack",
+      "Telegram"
+    ],
+    "frames": 1083,
+    "cards": 294,
+    "restartRequired": false,
+    "permissions": {
+      "accessibility": true,
+      "screenRecording": true
+    }
+  },
+  "frames": [
+    {
+      "id": "001a23b47b20a00086",
+      "capturedAt": "2026-12-03T14:56:00Z",
+      "app": "Code",
+      "window": "timetrace-core — journal/worker.rs",
+      "url": null,
+      "document": null,
+      "focused": true,
+      "device": "demo",
+      "text": "model output failed validation\ntimetrace-core — journal/worker.rs",
+      "textSource": "accessibility",
+      "snapshotPath": null,
+      "contentHash": "49d36dd341632b30bb21656f1ef47e696158da97905395b67d775a5f8764af6c",
+      "simhash": 14999558013760961244,
+      "idle": false,
+      "elements": [
+        {
+          "role": "AXWindow",
+          "text": "timetrace-core — journal/worker.rs",
+          "depth": 0,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        },
+        {
+          "role": "AXStaticText",
+          "text": "model output failed validation",
+          "depth": 2,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        }
+      ]
+    },
+    {
+      "id": "001a23b45a72200086",
+      "capturedAt": "2026-12-03T14:56:00Z",
+      "app": "Code",
+      "window": "timetrace-core — journal/worker.rs",
+      "url": null,
+      "document": null,
+      "focused": true,
+      "device": "demo",
+      "text": "model output failed validation\ntimetrace-core — journal/worker.rs",
+      "textSource": "accessibility",
+      "snapshotPath": null,
+      "contentHash": "49d36dd341632b30bb21656f1ef47e696158da97905395b67d775a5f8764af6c",
+      "simhash": 14999558013760961244,
+      "idle": false,
+      "elements": [
+        {
+          "role": "AXWindow",
+          "text": "timetrace-core — journal/worker.rs",
+          "depth": 0,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        },
+        {
+          "role": "AXStaticText",
+          "text": "model output failed validation",
+          "depth": 2,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        }
+      ]
+    },
+    {
+      "id": "001a23b47b20a00085",
+      "capturedAt": "2026-12-03T14:52:00Z",
+      "app": "Code",
+      "window": "timetrace-core — journal/worker.rs",
+      "url": null,
+      "document": null,
+      "focused": true,
+      "device": "demo",
+      "text": "cargo test -p timetrace-core journal\ntimetrace-core — journal/worker.rs",
+      "textSource": "accessibility",
+      "snapshotPath": null,
+      "contentHash": "d7a7516b4de49ef460865a71fbae5c6681cd5c95b69bd3fb5f79c24ab27f1521",
+      "simhash": 15573665412595056200,
+      "idle": false,
+      "elements": [
+        {
+          "role": "AXWindow",
+          "text": "timetrace-core — journal/worker.rs",
+          "depth": 0,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        },
+        {
+          "role": "AXStaticText",
+          "text": "cargo test -p timetrace-core journal",
+          "depth": 2,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        }
+      ]
+    },
+    {
+      "id": "001a23b45a72200085",
+      "capturedAt": "2026-12-03T14:52:00Z",
+      "app": "Code",
+      "window": "timetrace-core — journal/worker.rs",
+      "url": null,
+      "document": null,
+      "focused": true,
+      "device": "demo",
+      "text": "cargo test -p timetrace-core journal\ntimetrace-core — journal/worker.rs",
+      "textSource": "accessibility",
+      "snapshotPath": null,
+      "contentHash": "d7a7516b4de49ef460865a71fbae5c6681cd5c95b69bd3fb5f79c24ab27f1521",
+      "simhash": 15573665412595056200,
+      "idle": false,
+      "elements": [
+        {
+          "role": "AXWindow",
+          "text": "timetrace-core — journal/worker.rs",
+          "depth": 0,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        },
+        {
+          "role": "AXStaticText",
+          "text": "cargo test -p timetrace-core journal",
+          "depth": 2,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        }
+      ]
+    },
+    {
+      "id": "001a23b47b20a00084",
+      "capturedAt": "2026-12-03T14:48:00Z",
+      "app": "Code",
+      "window": "timetrace-core — journal/worker.rs",
+      "url": null,
+      "document": null,
+      "focused": true,
+      "device": "demo",
+      "text": "fn process_window(...)\ntimetrace-core — journal/worker.rs",
+      "textSource": "accessibility",
+      "snapshotPath": null,
+      "contentHash": "bd7c468efded0ddb324992a17afa359114962d00ddad2ddc2e892cce0d61fccd",
+      "simhash": 15565190791659648085,
+      "idle": false,
+      "elements": [
+        {
+          "role": "AXWindow",
+          "text": "timetrace-core — journal/worker.rs",
+          "depth": 0,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        },
+        {
+          "role": "AXStaticText",
+          "text": "fn process_window(...)",
+          "depth": 2,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        }
+      ]
+    },
+    {
+      "id": "001a23b45a72100084",
+      "capturedAt": "2026-12-03T14:48:00Z",
+      "app": "Code",
+      "window": "timetrace-core — journal/worker.rs",
+      "url": null,
+      "document": null,
+      "focused": true,
+      "device": "demo",
+      "text": "fn process_window(...)\ntimetrace-core — journal/worker.rs",
+      "textSource": "accessibility",
+      "snapshotPath": null,
+      "contentHash": "bd7c468efded0ddb324992a17afa359114962d00ddad2ddc2e892cce0d61fccd",
+      "simhash": 15565190791659648085,
+      "idle": false,
+      "elements": [
+        {
+          "role": "AXWindow",
+          "text": "timetrace-core — journal/worker.rs",
+          "depth": 0,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        },
+        {
+          "role": "AXStaticText",
+          "text": "fn process_window(...)",
+          "depth": 2,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        }
+      ]
+    },
+    {
+      "id": "001a23b47b20a00083",
+      "capturedAt": "2026-12-03T14:44:00Z",
+      "app": "Code",
+      "window": "timetrace-core — journal/worker.rs",
+      "url": null,
+      "document": null,
+      "focused": true,
+      "device": "demo",
+      "text": "model output failed validation\ntimetrace-core — journal/worker.rs",
+      "textSource": "accessibility",
+      "snapshotPath": null,
+      "contentHash": "49d36dd341632b30bb21656f1ef47e696158da97905395b67d775a5f8764af6c",
+      "simhash": 14999558013760961244,
+      "idle": false,
+      "elements": [
+        {
+          "role": "AXWindow",
+          "text": "timetrace-core — journal/worker.rs",
+          "depth": 0,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        },
+        {
+          "role": "AXStaticText",
+          "text": "model output failed validation",
+          "depth": 2,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        }
+      ]
+    },
+    {
+      "id": "001a23b45a72100083",
+      "capturedAt": "2026-12-03T14:44:00Z",
+      "app": "Code",
+      "window": "timetrace-core — journal/worker.rs",
+      "url": null,
+      "document": null,
+      "focused": true,
+      "device": "demo",
+      "text": "model output failed validation\ntimetrace-core — journal/worker.rs",
+      "textSource": "accessibility",
+      "snapshotPath": null,
+      "contentHash": "49d36dd341632b30bb21656f1ef47e696158da97905395b67d775a5f8764af6c",
+      "simhash": 14999558013760961244,
+      "idle": false,
+      "elements": [
+        {
+          "role": "AXWindow",
+          "text": "timetrace-core — journal/worker.rs",
+          "depth": 0,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        },
+        {
+          "role": "AXStaticText",
+          "text": "model output failed validation",
+          "depth": 2,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "001a23b45a70000000",
+      "capturedAt": "2026-12-03T06:00:00Z",
+      "app": "Code",
+      "window": "timetrace-core — journal/worker.rs",
+      "url": null,
+      "document": null,
+      "focused": true,
+      "device": "demo",
+      "text": "fn process_window(...)\ntimetrace-core — journal/worker.rs",
+      "textSource": "accessibility",
+      "snapshotPath": null,
+      "contentHash": "bd7c468efded0ddb324992a17afa359114962d00ddad2ddc2e892cce0d61fccd",
+      "simhash": 15565190791659648085,
+      "idle": false,
+      "elements": [
+        {
+          "role": "AXWindow",
+          "text": "timetrace-core — journal/worker.rs",
+          "depth": 0,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        },
+        {
+          "role": "AXStaticText",
+          "text": "fn process_window(...)",
+          "depth": 2,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        }
+      ]
+    },
+    {
+      "id": "001a23b47b1ee00000",
+      "capturedAt": "2026-12-03T06:00:00Z",
+      "app": "Code",
+      "window": "timetrace-core — journal/worker.rs",
+      "url": null,
+      "document": null,
+      "focused": true,
+      "device": "demo",
+      "text": "fn process_window(...)\ntimetrace-core — journal/worker.rs",
+      "textSource": "accessibility",
+      "snapshotPath": null,
+      "contentHash": "bd7c468efded0ddb324992a17afa359114962d00ddad2ddc2e892cce0d61fccd",
+      "simhash": 15565190791659648085,
+      "idle": false,
+      "elements": [
+        {
+          "role": "AXWindow",
+          "text": "timetrace-core — journal/worker.rs",
+          "depth": 0,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        },
+        {
+          "role": "AXStaticText",
+          "text": "fn process_window(...)",
+          "depth": 2,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        }
+      ]
+    },
+    {
+      "id": "001a23b45a70100001",
+      "capturedAt": "2026-12-03T06:04:00Z",
+      "app": "Code",
+      "window": "timetrace-core — journal/worker.rs",
+      "url": null,
+      "document": null,
+      "focused": true,
+      "device": "demo",
+      "text": "cargo test -p timetrace-core journal\ntimetrace-core — journal/worker.rs",
+      "textSource": "accessibility",
+      "snapshotPath": null,
+      "contentHash": "d7a7516b4de49ef460865a71fbae5c6681cd5c95b69bd3fb5f79c24ab27f1521",
+      "simhash": 15573665412595056200,
+      "idle": false,
+      "elements": [
+        {
+          "role": "AXWindow",
+          "text": "timetrace-core — journal/worker.rs",
+          "depth": 0,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        },
+        {
+          "role": "AXStaticText",
+          "text": "cargo test -p timetrace-core journal",
+          "depth": 2,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        }
+      ]
+    },
+    {
+      "id": "001a23b47b1ee00001",
+      "capturedAt": "2026-12-03T06:04:00Z",
+      "app": "Code",
+      "window": "timetrace-core — journal/worker.rs",
+      "url": null,
+      "document": null,
+      "focused": true,
+      "device": "demo",
+      "text": "cargo test -p timetrace-core journal\ntimetrace-core — journal/worker.rs",
+      "textSource": "accessibility",
+      "snapshotPath": null,
+      "contentHash": "d7a7516b4de49ef460865a71fbae5c6681cd5c95b69bd3fb5f79c24ab27f1521",
+      "simhash": 15573665412595056200,
+      "idle": false,
+      "elements": [
+        {
+          "role": "AXWindow",
+          "text": "timetrace-core — journal/worker.rs",
+          "depth": 0,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        },
+        {
+          "role": "AXStaticText",
+          "text": "cargo test -p timetrace-core journal",
+          "depth": 2,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        }
+      ]
+    },
+    {
+      "id": "001a23b45a70100002",
+      "capturedAt": "2026-12-03T06:08:00Z",
+      "app": "Code",
+      "window": "timetrace-core — journal/worker.rs",
+      "url": null,
+      "document": null,
+      "focused": true,
+      "device": "demo",
+      "text": "model output failed validation\ntimetrace-core — journal/worker.rs",
+      "textSource": "accessibility",
+      "snapshotPath": null,
+      "contentHash": "49d36dd341632b30bb21656f1ef47e696158da97905395b67d775a5f8764af6c",
+      "simhash": 14999558013760961244,
+      "idle": false,
+      "elements": [
+        {
+          "role": "AXWindow",
+          "text": "timetrace-core — journal/worker.rs",
+          "depth": 0,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        },
+        {
+          "role": "AXStaticText",
+          "text": "model output failed validation",
+          "depth": 2,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        }
+      ]
+    },
+    {
+      "id": "001a23b47b1ee00002",
+      "capturedAt": "2026-12-03T06:08:00Z",
+      "app": "Code",
+      "window": "timetrace-core — journal/worker.rs",
+      "url": null,
+      "document": null,
+      "focused": true,
+      "device": "demo",
+      "text": "model output failed validation\ntimetrace-core — journal/worker.rs",
+      "textSource": "accessibility",
+      "snapshotPath": null,
+      "contentHash": "49d36dd341632b30bb21656f1ef47e696158da97905395b67d775a5f8764af6c",
+      "simhash": 14999558013760961244,
+      "idle": false,
+      "elements": [
+        {
+          "role": "AXWindow",
+          "text": "timetrace-core — journal/worker.rs",
+          "depth": 0,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        },
+        {
+          "role": "AXStaticText",
+          "text": "model output failed validation",
+          "depth": 2,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        }
+      ]
+    },
+    {
+      "id": "001a23b45a70100003",
+      "capturedAt": "2026-12-03T06:12:00Z",
+      "app": "Code",
+      "window": "timetrace-core — journal/worker.rs",
+      "url": null,
+      "document": null,
+      "focused": true,
+      "device": "demo",
+      "text": "fn process_window(...)\ntimetrace-core — journal/worker.rs",
+      "textSource": "accessibility",
+      "snapshotPath": null,
+      "contentHash": "bd7c468efded0ddb324992a17afa359114962d00ddad2ddc2e892cce0d61fccd",
+      "simhash": 15565190791659648085,
+      "idle": false,
+      "elements": [
+        {
+          "role": "AXWindow",
+          "text": "timetrace-core — journal/worker.rs",
+          "depth": 0,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        },
+        {
+          "role": "AXStaticText",
+          "text": "fn process_window(...)",
+          "depth": 2,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        }
+      ]
+    },
+    {
+      "id": "001a23b47b1ee00003",
+      "capturedAt": "2026-12-03T06:12:00Z",
+      "app": "Code",
+      "window": "timetrace-core — journal/worker.rs",
+      "url": null,
+      "document": null,
+      "focused": true,
+      "device": "demo",
+      "text": "fn process_window(...)\ntimetrace-core — journal/worker.rs",
+      "textSource": "accessibility",
+      "snapshotPath": null,
+      "contentHash": "bd7c468efded0ddb324992a17afa359114962d00ddad2ddc2e892cce0d61fccd",
+      "simhash": 15565190791659648085,
+      "idle": false,
+      "elements": [
+        {
+          "role": "AXWindow",
+          "text": "timetrace-core — journal/worker.rs",
+          "depth": 0,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        },
+        {
+          "role": "AXStaticText",
+          "text": "fn process_window(...)",
+          "depth": 2,
+          "left": 0.0,
+          "top": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        }
+      ]
+    }
+  ]
 }
