@@ -120,3 +120,108 @@ Pause stops ingestion immediately; the journal and API keep running.
 
 Not implemented yet. The API is the intended transport: an MCP server can be a
 thin wrapper over `/v1/search`, `/v1/journal/day` and `/v1/journal/cards/*`.
+
+
+## Timeline and evidence
+
+`GET /v1/journal/timeline?day=2026-12-03` → the day scale:
+
+```json
+{
+  "day": "2026-12-03",
+  "spans": [
+    { "start": "…", "end": "…", "minutes": 13, "kind": "card",
+      "title": "…", "category": "work", "cardId": "…", "idle": false },
+    { "start": "…", "end": "…", "minutes": 4, "kind": "raw",
+      "title": "…", "app": "Code", "category": null, "cardId": null },
+    { "start": "…", "end": "…", "minutes": 17, "kind": "gap", "title": "Нет наблюдений" }
+  ],
+  "gaps": [{ "start": "…", "end": "…" }],
+  "events": [
+    { "at": "…", "kind": "screen_locked", "detail": "" },
+    { "at": "…", "kind": "screen_unlocked", "detail": "" }
+  ],
+  "firstAt": "…",
+  "lastAt": "…"
+}
+```
+
+`kind` is `card` (interpreted), `raw` (observed, not yet interpreted) or
+`gap` (no observations). `events` are recording, capture, lock and sleep state
+changes; a `screen_locked` / `sleep` / `recording_paused` event opens a stretch
+that its `screen_unlocked` / `wake` / `recording_resumed` counterpart closes.
+
+`GET /v1/journal/cards/{id}/evidence` → `{ card, frames }` with up to 24 sampled
+frames inside the card. Frames include `snapshotPath`; fetch the PNG from
+`/v1/snapshots/<snapshotPath>`.
+
+`POST /v1/journal/cards/{id}/regenerate` → reprocesses that card's window. Locked
+cards are refused. The response is the same shape as `/v1/journal/tick`.
+
+`POST /v1/journal/regenerate` body `{ "day": "2026-12-03" }` → clears unlocked
+cards and windows for the day and rebuilds them. Slow with a real model.
+
+## Week dashboard
+
+`GET /v1/journal/week/dashboard?end=2026-12-03`:
+
+```json
+{
+  "days": [{ "day": "…", "activeMinutes": 342, "distractionMinutes": 32,
+             "cards": 42, "firstAt": "…", "lastAt": "…" }],
+  "byCategory": [{ "id": "work", "name": "Work", "color": "#B984FF",
+                   "minutes": 2094, "cards": 238 }],
+  "byApp": [{ "app": "Code", "minutes": 1183, "cards": 131 }],
+  "heatmap": [[0, 0, 5, "… 24 cells per day"]],
+  "switches": 49,
+  "longestFocusMinutes": 209
+}
+```
+
+`heatmap` has seven rows (oldest day first) and 24 cells per row; each cell is
+minutes of observed non-idle screen activity in that local hour.
+
+## Settings
+
+`GET /v1/settings` → the effective config plus permissions and counts.
+`PATCH /v1/settings` accepts any subset:
+
+```json
+{
+  "captureEnabled": true,
+  "paused": false,
+  "allowOcr": true,
+  "keepSnapshots": true,
+  "excludedApps": ["1Password"],
+  "excludedUrlPatterns": ["*/bank*"],
+  "journalEnabled": true,
+  "trailingMinutes": 45,
+  "mediaDays": 30,
+  "snapshotMaxGb": 8.0,
+  "model": "opencode_go::deepseek-v4.1-flash",
+  "provider": "genai"
+}
+```
+
+`paused` applies immediately. Everything else is written to `config.json` and
+takes effect when the engine restarts; the response sets `restartRequired`.
+The `permissions` object reports `accessibility` and `screenRecording` on macOS.
+
+## Focus
+
+- `GET /v1/focus` → current intention, relation, confidence, reason, current card.
+- `POST /v1/focus/start` body `{ "title": "…", "project": "…" }`.
+- `POST /v1/focus/stop` with no body (or `{ "id": "…" }`).
+
+Relations: `supports_intention`, `other_work`, `break`,
+`possible_distraction`, `unknown`. Confidence is 0…1. When no intention is
+active, relation is `unknown` and confidence `0`.
+
+## Meetings
+
+- `GET /v1/meetings?day=2026-12-03` detects call windows (Zoom, Meet, Teams,
+  FaceTime, Webex, Whereby, Discord, Slack huddle, …) from frames and returns
+  sessions of at least three minutes.
+- `PATCH /v1/meetings/{id}` body `{ "note": "…" }` saves your note.
+
+Audio/transcripts are not recorded. Meetings are derived from what was on screen.

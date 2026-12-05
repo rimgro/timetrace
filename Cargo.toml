@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/capture", "crates/daemon"]
+members = ["crates/core", "crates/capture", "crates/daemon", "crates/launcher"]
 # The desktop UI is its own workspace: it pins a Rune `dev` revision and its
 # `[patch.crates-io]` block would otherwise slow down every core `cargo test`.
 exclude = ["apps/desktop"]

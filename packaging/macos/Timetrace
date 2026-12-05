@@ -5,8 +5,9 @@
 # local API, then opens the desktop client. When the window closes the engine is
 # stopped. Logs live in ~/Library/Logs/Timetrace/.
 #
-# Set TIMETRACE_CAPTURE=macos to try the real screen/window capture backend
-# (macOS will ask for Screen Recording and Accessibility permissions).
+# Uses the real screen/window capture backend by default (macOS asks for
+# Screen Recording and Accessibility permissions). Set TIMETRACE_CAPTURE=mock
+# for the synthetic demo backend.
 # Set TIMETRACE_DATA_DIR to use a different data directory.
 set -u
 
@@ -14,7 +15,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 DATA="${TIMETRACE_DATA_DIR:-$HOME/Library/Application Support/Timetrace}"
 LOGS="$HOME/Library/Logs/Timetrace"
 API="${TIMETRACE_API:-http://127.0.0.1:7788}"
-CAPTURE="${TIMETRACE_CAPTURE:-mock}"
+CAPTURE="${TIMETRACE_CAPTURE:-macos}"
 
 mkdir -p "$DATA" "$LOGS"
 
@@ -28,8 +29,12 @@ if ! healthy; then
   # First launch: seed a synthetic day so there is something to look at even
   # without screen permissions or an LLM key.
   if [ ! -f "$DATA/.seeded" ]; then
-    "$HERE/timetrace-engine" --data-dir "$DATA" demo >>"$LOGS/engine.log" 2>&1 \
-      && touch "$DATA/.seeded"
+    # Demo data is for the synthetic backend. Real capture starts with an empty
+    # day and the onboarding panel instead of pretending fake cards are yours.
+    if [ "$CAPTURE" = "mock" ] || [ "${TIMETRACE_SEED_DEMO:-0}" = "1" ]; then
+      "$HERE/timetrace-engine" --data-dir "$DATA" demo >>"$LOGS/engine.log" 2>&1
+    fi
+    touch "$DATA/.seeded"
   fi
 
   "$HERE/timetrace-engine" --data-dir "$DATA" run --capture "$CAPTURE" >>"$LOGS/engine.log" 2>&1 &

@@ -31,8 +31,8 @@ jobs:
             . -> target
             apps/desktop -> target
           key: ${{ matrix.target }}
-      - name: Build engine
-        run: cargo build --release --target ${{ matrix.target }} -p timetrace-daemon
+      - name: Build engine and launcher
+        run: cargo build --release --target ${{ matrix.target }} -p timetrace-daemon -p timetrace-launcher
       - name: Build desktop client
         working-directory: apps/desktop
         run: cargo build --release --target ${{ matrix.target }}
@@ -40,6 +40,7 @@ jobs:
         run: |
           mkdir -p stage
           cp "target/${{ matrix.target }}/release/timetrace" stage/timetrace
+          cp "target/${{ matrix.target }}/release/timetrace-launcher" stage/timetrace-launcher
           cp "apps/desktop/target/${{ matrix.target }}/release/timetrace-desktop" stage/timetrace-desktop
       - uses: actions/upload-artifact@v4
         with:
@@ -73,10 +74,13 @@ jobs:
             artifacts/timetrace-aarch64-apple-darwin/timetrace-desktop \
             artifacts/timetrace-x86_64-apple-darwin/timetrace-desktop \
             -output "$APP/Contents/MacOS/timetrace-desktop"
-          cp packaging/macos/Timetrace "$APP/Contents/MacOS/Timetrace"
+          lipo -create \
+            artifacts/timetrace-aarch64-apple-darwin/timetrace-launcher \
+            artifacts/timetrace-x86_64-apple-darwin/timetrace-launcher \
+            -output "$APP/Contents/MacOS/Timetrace"
           cp packaging/macos/Info.plist "$APP/Contents/Info.plist"
           chmod +x "$APP/Contents/MacOS/Timetrace" "$APP/Contents/MacOS/timetrace-engine" "$APP/Contents/MacOS/timetrace-desktop"
-          lipo -info "$APP/Contents/MacOS/timetrace-engine" "$APP/Contents/MacOS/timetrace-desktop"
+          lipo -info "$APP/Contents/MacOS/Timetrace" "$APP/Contents/MacOS/timetrace-engine" "$APP/Contents/MacOS/timetrace-desktop"
           file "$APP/Contents/MacOS/Timetrace" "$APP/Contents/MacOS/timetrace-engine" "$APP/Contents/MacOS/timetrace-desktop"
           plutil -lint "$APP/Contents/Info.plist"
 

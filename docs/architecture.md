@@ -39,6 +39,19 @@ pub trait CaptureBackend: Send {
 A Windows backend (WGC + UIA + WASAPI), a Linux backend (PipeWire + AT-SPI) or a
 mobile uploader can be added by implementing one method.
 
+## Desktop client
+
+`apps/desktop` is a Rune app with six screens: Дневник, Неделя, Таймлайн,
+Фокус, Встречи, Настройки. It talks to the daemon only through the HTTP API and
+polls on Rune workers, so a slow request never stalls the frame loop. Card
+inspector, filters and settings are all API-driven; the UI holds no source of
+truth.
+
+A day renders as a vertical hour rail from 04:00 to 03:00, with interpreted
+cards, unprocessed observations and real gaps. A statistic sidebar mirrors the
+reference product: category split, longest focus, distraction share, hourly
+heat, recent screenshots and the recap.
+
 ## Capture → storage
 
 `CaptureSample` = one frame (timestamp, app, window, url, document, text,
@@ -92,6 +105,15 @@ overwrites a locked card (`replace_window_cards` deletes only unlocked rows).
 
 Recap is a separate call over final cards, with `cards_hash` so a stale recap can
 be detected and regenerated.
+
+## Focus and meetings
+
+Focus is intentionally lightweight: one active intention, and a relation computed
+from the current card's category plus a word match against the intention. The
+reason and confidence are stored in the response so the UI can explain itself.
+Meetings are detected from call-app windows in frames (Zoom, Meet, Teams,
+FaceTime, Webex, Whereby, Discord, Slack huddle); notes are user-authored. Audio
+is a separate subsystem and is not part of this build.
 
 ## LLM abstraction
 
