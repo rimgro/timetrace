@@ -16,6 +16,9 @@ tokio.workspace = true
 tracing.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+accessibility = "0.2"
+accessibility-sys = "0.2"
 active-win-pos-rs = "0.11"
+core-foundation = "0.10"
 image = { version = "0.25", default-features = false, features = ["png"] }
 xcap = "0.9"

@@ -29,17 +29,18 @@ struct Cli {
 enum Cmd {
     /// Capture, run the journal worker and serve the API (default).
     Run {
-        /// Capture backend: `mock` or `macos`.
-        #[arg(long, default_value = "mock")]
-        capture: String,
+        /// Capture backend: `mock` or `macos` (defaults to macos on macOS).
+        #[arg(long)]
+        capture: Option<String>,
         /// Do not run the capture loop (API + journal only).
         #[arg(long)]
         no_capture: bool,
     },
     /// Take one capture and store it.
     Capture {
-        #[arg(long, default_value = "mock")]
-        backend: String,
+        /// Capture backend: `mock` or `macos` (defaults to macos on macOS).
+        #[arg(long)]
+        backend: Option<String>,
     },
     /// Process pending journal windows.
     Journal {
@@ -87,14 +88,14 @@ async fn main() -> anyhow::Result<()> {
     }
 
     match cli.cmd.unwrap_or(Cmd::Run {
-        capture: "mock".into(),
+        capture: None,
         no_capture: false,
     }) {
         Cmd::Run {
             capture,
             no_capture,
-        } => run(config, capture, no_capture).await,
-        Cmd::Capture { backend } => capture_once(config, backend).await,
+        } => run(config, default_backend(capture), no_capture).await,
+        Cmd::Capture { backend } => capture_once(config, default_backend(backend)).await,
         Cmd::Journal { all } => journal(config, all).await,
         Cmd::Recap { day } => recap(config, day).await,
         Cmd::Demo { day, llm } => demo(config, day, llm).await,
@@ -103,8 +104,60 @@ async fn main() -> anyhow::Result<()> {
     }
 }
 
+fn default_backend(value: Option<String>) -> String {
+    value.unwrap_or_else(|| {
+        if cfg!(target_os = "macos") {
+            "macos".into()
+        } else {
+            "mock".into()
+        }
+    })
+}
+
 async fn run(config: Config, capture: String, no_capture: bool) -> anyhow::Result<()> {
     let engine = Engine::open(config)?;
+    engine.set_capture_backend(if no_capture { "off" } else { &capture });
+    if no_capture || !engine.config.capture.enabled || engine.is_paused() {
+        engine.record_event("recording_stopped", "engine started without capture");
+    } else {
+        engine.record_event("recording_started", "engine started");
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let accessibility = timetrace_capture::macos::accessibility_trusted(false);
+        if !accessibility {
+            // Ask once per launch. macOS remembers the answer and only shows the
+            // alert while the permission is still missing.
+            let _ = timetrace_capture::macos::accessibility_trusted(true);
+        }
+        let mut screen_recording = timetrace_capture::macos::screen_recording_trusted();
+        if !screen_recording {
+            // Register the app with the Screen Recording pane and show the
+            // system prompt. Unlike AX, a fresh grant usually needs a restart
+            // before the capture process sees windows.
+            let _ = timetrace_capture::macos::request_screen_recording();
+            screen_recording = timetrace_capture::macos::screen_recording_trusted();
+        }
+        tracing::info!(
+            "permissions: accessibility={} screen_recording={}",
+            if accessibility { "granted" } else { "missing" },
+            if screen_recording {
+                "granted"
+            } else {
+                "missing"
+            }
+        );
+        if !accessibility || !screen_recording {
+            tracing::warn!(
+                "Timetrace is missing macOS privacy permissions; grant Accessibility and Screen Recording to Timetrace in System Settings, then restart it ({})",
+                engine.config.data_dir.display()
+            );
+        }
+        engine.set_permissions(timetrace_core::model::Permissions {
+            accessibility,
+            screen_recording,
+        });
+    }
     let addr = engine.config.api.bind.clone();
     tracing::info!(
         "timetrace {} — data {}, model {}, capture {}",
@@ -133,12 +186,23 @@ async fn run(config: Config, capture: String, no_capture: bool) -> anyhow::Resul
         let mut backend = timetrace_capture::build(&capture, &engine.config)?;
         let engine = engine.clone();
         Some(tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(std::time::Duration::from_secs(
-                engine.config.capture.interval_secs.max(5),
-            ));
+            let step = std::time::Duration::from_secs(engine.config.capture.interval_secs.max(5));
+            let mut ticker = tokio::time::interval(step);
             ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+            let mut last_tick = std::time::Instant::now();
             loop {
                 ticker.tick().await;
+                let now = std::time::Instant::now();
+                // A tick far later than the interval means the machine slept. Record
+                // both ends so the day calendar can shade the absence.
+                if now.duration_since(last_tick) > step * 2 {
+                    let slept = now.duration_since(last_tick);
+                    let sleep_start =
+                        Utc::now() - chrono::Duration::from_std(slept).unwrap_or_default();
+                    engine.record_event_at(sleep_start, "sleep", "");
+                    engine.record_event_at(Utc::now(), "wake", "");
+                }
+                last_tick = now;
                 if engine.is_paused() || !engine.config.capture.enabled {
                     continue;
                 }
@@ -179,6 +243,52 @@ async fn run(config: Config, capture: String, no_capture: bool) -> anyhow::Resul
         }
     });
 
+    // Permission state for the UI (and the doctor): refresh every half minute.
+    #[cfg(target_os = "macos")]
+    let permission_task = {
+        let engine = engine.clone();
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(std::time::Duration::from_secs(30));
+            loop {
+                ticker.tick().await;
+                engine.set_permissions(timetrace_core::model::Permissions {
+                    accessibility: timetrace_capture::macos::accessibility_trusted(false),
+                    screen_recording: timetrace_capture::macos::screen_recording_trusted(),
+                });
+            }
+        })
+    };
+    #[cfg(not(target_os = "macos"))]
+    let permission_task = tokio::spawn(async move {});
+
+    // Screen lock state, so the day calendar can mark locked stretches.
+    #[cfg(target_os = "macos")]
+    let lock_task = {
+        let engine = engine.clone();
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(std::time::Duration::from_secs(2));
+            let mut last = None;
+            loop {
+                ticker.tick().await;
+                if let Some(locked) = timetrace_capture::macos::screen_locked() {
+                    if last != Some(locked) {
+                        engine.record_event(
+                            if locked {
+                                "screen_locked"
+                            } else {
+                                "screen_unlocked"
+                            },
+                            "",
+                        );
+                        last = Some(locked);
+                    }
+                }
+            }
+        })
+    };
+    #[cfg(not(target_os = "macos"))]
+    let lock_task = tokio::spawn(async move {});
+
     // Retention once an hour.
     let retention_engine = engine.clone();
     let retention_task = tokio::spawn(async move {
@@ -191,11 +301,14 @@ async fn run(config: Config, capture: String, no_capture: bool) -> anyhow::Resul
 
     tokio::signal::ctrl_c().await?;
     tracing::info!("shutting down");
+    engine.record_event("recording_stopped", "engine stopped");
     if let Some(task) = capture_task {
         task.abort();
     }
     journal_task.abort();
     retention_task.abort();
+    permission_task.abort();
+    lock_task.abort();
     server.abort();
     Ok(())
 }
@@ -347,6 +460,15 @@ fn doctor(config: Config) -> anyhow::Result<()> {
     println!("last frame : {:?}", status.last_frame_at.map(util::ts));
     #[cfg(target_os = "macos")]
     {
+        let trusted = timetrace_capture::macos::accessibility_trusted(false);
+        println!(
+            "accessibility: {}",
+            if trusted {
+                "granted"
+            } else {
+                "missing — grant Accessibility to Timetrace"
+            }
+        );
         let ocr = std::process::Command::new("tesseract")
             .arg("--version")
             .output();
@@ -358,7 +480,7 @@ fn doctor(config: Config) -> anyhow::Result<()> {
                 "missing (OCR disabled)"
             }
         );
-        println!("capture    : macos (xcap + active window)");
+        println!("capture    : macos (xcap + AX text + OCR fallback)");
     }
     #[cfg(not(target_os = "macos"))]
     {

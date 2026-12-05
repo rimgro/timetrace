@@ -161,6 +161,21 @@ fn cards(user: &str) -> Result<String> {
                 card.end = String::new();
                 continue;
             }
+            // The validator rejects cards under 30 seconds. A tiny tail group can
+            // land here after overlapping a previous card; extend it instead of
+            // failing the whole window.
+            if (end - start).num_seconds() < 30 {
+                let extended = (start + Duration::seconds(30)).min(window_end);
+                if extended <= start {
+                    card.start = String::new();
+                    card.end = String::new();
+                    continue;
+                }
+                card.start = util::ts(start);
+                card.end = util::ts(extended);
+                cursor = Some(extended);
+                continue;
+            }
             card.start = util::ts(start);
             card.end = util::ts(end);
             cursor = Some(end);

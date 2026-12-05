@@ -90,6 +90,38 @@ async fn health_status_and_day_roundtrip() {
     .unwrap();
     assert_eq!(day_body.cards.len(), 1);
     assert_eq!(day_body.cards[0].title, "API contract");
+    assert_eq!(day_body.stats.active_minutes, 30);
+    assert_eq!(day_body.stats.by_category[0].id, "work");
+
+    let authed = |path: &str| {
+        ureq::get(&format!("http://{addr}{path}"))
+            .header("authorization", "Bearer secret")
+            .call()
+            .unwrap()
+            .body_mut()
+            .read_to_string()
+            .unwrap()
+    };
+
+    let timeline: DayTimeline =
+        serde_json::from_str(&authed(&format!("/v1/journal/timeline?day={day}"))).unwrap();
+    assert!(timeline.spans.iter().any(|span| span.kind == "card"));
+
+    let dashboard: WeekDashboard =
+        serde_json::from_str(&authed(&format!("/v1/journal/week/dashboard?end={day}"))).unwrap();
+    assert_eq!(dashboard.days.len(), 7);
+    assert_eq!(dashboard.heatmap.len(), 7);
+
+    let focus: FocusStatus = serde_json::from_str(&authed("/v1/focus")).unwrap();
+    assert!(focus.intention.is_none());
+    assert_eq!(focus.relation, Relation::Unknown);
+
+    let settings: SettingsView = serde_json::from_str(&authed("/v1/settings")).unwrap();
+    assert!(settings.categories.iter().any(|c| c.id == "work"));
+
+    let meetings: Vec<Meeting> =
+        serde_json::from_str(&authed(&format!("/v1/meetings?day={day}"))).unwrap();
+    assert!(meetings.is_empty());
 
     server.abort();
 }

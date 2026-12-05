@@ -1,6 +1,7 @@
 //! The engine ties storage, capture ingestion, the journal worker and the API together.
 //! It is UI-agnostic: desktop, web and mobile clients only see the HTTP contract.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::SystemTime;
@@ -23,6 +24,8 @@ pub struct Engine {
     pub snapshots: SnapshotStore,
     pub journal: Journal,
     paused: AtomicBool,
+    captured_backend: std::sync::Mutex<String>,
+    permissions: std::sync::Mutex<Permissions>,
     ingested: AtomicU64,
     started_at: DateTime<Utc>,
 }
@@ -42,6 +45,8 @@ impl Engine {
             snapshots,
             journal,
             paused: AtomicBool::new(paused),
+            captured_backend: std::sync::Mutex::new("off".into()),
+            permissions: std::sync::Mutex::new(Permissions::default()),
             ingested: AtomicU64::new(0),
             started_at: Utc::now(),
         }))
@@ -59,7 +64,59 @@ impl Engine {
     }
 
     pub fn set_paused(&self, paused: bool) {
-        self.paused.store(paused, Ordering::Relaxed);
+        let was = self.paused.swap(paused, Ordering::Relaxed);
+        if was != paused {
+            self.record_event(
+                if paused {
+                    "recording_paused"
+                } else {
+                    "recording_resumed"
+                },
+                "",
+            );
+        }
+    }
+
+    /// Records a point on the day timeline: recording state, screen lock or sleep.
+    pub fn record_event(&self, kind: &str, detail: &str) {
+        self.record_event_at(Utc::now(), kind, detail);
+    }
+
+    pub fn record_event_at(&self, at: DateTime<Utc>, kind: &str, detail: &str) {
+        let event = CaptureEvent {
+            at,
+            kind: kind.to_string(),
+            detail: detail.to_string(),
+        };
+        if let Err(err) = self.db.insert_capture_event(&event) {
+            tracing::warn!("capture event {kind} was not stored: {err}");
+        }
+    }
+
+    pub fn set_capture_backend(&self, name: &str) {
+        if let Ok(mut guard) = self.captured_backend.lock() {
+            *guard = name.to_string();
+        }
+    }
+
+    pub fn set_permissions(&self, permissions: Permissions) {
+        if let Ok(mut guard) = self.permissions.lock() {
+            *guard = permissions;
+        }
+    }
+
+    pub fn permissions(&self) -> Permissions {
+        self.permissions
+            .lock()
+            .map(|p| p.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn capture_backend(&self) -> String {
+        self.captured_backend
+            .lock()
+            .map(|s| s.clone())
+            .unwrap_or_else(|e| e.into_inner().to_string())
     }
 
     /// Persists a capture sample. Returns `None` when privacy filters or
@@ -159,6 +216,7 @@ impl Engine {
         let recap = self.db.recap(day)?;
         let categories = self.db.categories()?;
         let (active, distraction) = totals(&cards);
+        let stats = stats_for(&cards, &categories, active, distraction);
         Ok(DayJournal {
             day,
             cards,
@@ -166,6 +224,7 @@ impl Engine {
             categories,
             active_minutes: active,
             distraction_minutes: distraction,
+            stats,
         })
     }
 
@@ -176,6 +235,585 @@ impl Engine {
             days.push(self.day_journal(day)?);
         }
         Ok(WeekJournal { days })
+    }
+
+    pub fn week_dashboard(&self, end_day: NaiveDate) -> Result<WeekDashboard> {
+        let mut days = Vec::new();
+        let mut heatmap = Vec::new();
+        let mut by_category: HashMap<String, CategoryTotal> = HashMap::new();
+        let mut by_app: HashMap<String, AppTotal> = HashMap::new();
+        let mut switches = 0;
+        let mut longest = 0;
+        let clock = self.clock();
+
+        for i in (0..7).rev() {
+            let day = end_day - chrono::Duration::days(i);
+            let journal = self.day_journal(day)?;
+            let stats = &journal.stats;
+            days.push(DashboardDay {
+                day,
+                active_minutes: journal.active_minutes,
+                distraction_minutes: journal.distraction_minutes,
+                cards: journal.cards.len() as u32,
+                first_at: stats.first_at,
+                last_at: stats.last_at,
+            });
+            for c in &stats.by_category {
+                let entry = by_category
+                    .entry(c.id.clone())
+                    .or_insert_with(|| CategoryTotal {
+                        id: c.id.clone(),
+                        name: c.name.clone(),
+                        color: c.color.clone(),
+                        ..Default::default()
+                    });
+                entry.minutes += c.minutes;
+                entry.cards += c.cards;
+            }
+            for a in &stats.by_app {
+                let entry = by_app.entry(a.app.clone()).or_insert_with(|| AppTotal {
+                    app: a.app.clone(),
+                    ..Default::default()
+                });
+                entry.minutes += a.minutes;
+                entry.cards += a.cards;
+            }
+            switches += stats.switches;
+            longest = longest.max(stats.longest_focus_minutes);
+
+            let (start, end) = clock.bounds(day);
+            let mut row = vec![0u32; 24];
+            let frames = self.db.frames_between(start, end)?;
+            let mut seen: std::collections::HashSet<i64> = std::collections::HashSet::new();
+            for f in frames.iter().filter(|f| !f.idle) {
+                let minute = f.captured_at.timestamp() / 60;
+                if seen.insert(minute) {
+                    row[clock.local_hour(f.captured_at) as usize % 24] += 1;
+                }
+            }
+            heatmap.push(row);
+        }
+
+        let mut by_category: Vec<_> = by_category.into_values().collect();
+        by_category.sort_by_key(|c| std::cmp::Reverse(c.minutes));
+        let mut by_app: Vec<_> = by_app.into_values().collect();
+        by_app.sort_by_key(|a| std::cmp::Reverse(a.minutes));
+        by_app.truncate(12);
+
+        Ok(WeekDashboard {
+            days,
+            by_category,
+            by_app,
+            heatmap,
+            switches,
+            longest_focus_minutes: longest,
+        })
+    }
+
+    /// Cards plus the raw activity the journal has not interpreted yet, and
+    /// real absences. This is what the day scale draws.
+    pub fn day_timeline(&self, day: NaiveDate) -> Result<DayTimeline> {
+        let (start, end) = self.clock().bounds(day);
+        let frames = self.db.frames_between(start, end)?;
+        let events = self.db.capture_events_between(start, end)?;
+        let cards = self.db.cards_for_day(day)?;
+        let first_at = frames.first().map(|f| f.captured_at);
+        let last_at = frames.last().map(|f| f.captured_at);
+        let mut spans: Vec<TimelineSpan> = Vec::new();
+        let mut gaps: Vec<TimeSpan> = Vec::new();
+
+        for card in &cards {
+            spans.push(TimelineSpan {
+                start: card.start,
+                end: card.end,
+                minutes: card.active_minutes,
+                kind: "card".into(),
+                title: card.display_title().to_string(),
+                app: card.apps.primary.clone(),
+                window: None,
+                category: Some(card.display_category().to_string()),
+                card_id: Some(card.id.clone()),
+                idle: card.display_category() == "idle",
+            });
+        }
+
+        // Dense observation runs: a gap over five minutes is a real absence.
+        let mut runs: Vec<(DateTime<Utc>, DateTime<Utc>, Vec<&Frame>)> = Vec::new();
+        for f in &frames {
+            match runs.last_mut() {
+                Some((_, run_end, run_frames))
+                    if f.captured_at - *run_end <= Duration::minutes(5) =>
+                {
+                    if f.captured_at > *run_end {
+                        *run_end = f.captured_at;
+                    }
+                    run_frames.push(f);
+                }
+                _ => runs.push((f.captured_at, f.captured_at, vec![f])),
+            }
+        }
+
+        for pair in runs.windows(2) {
+            let (_, prev_end, _) = &pair[0];
+            let (next_start, _, _) = &pair[1];
+            if *next_start - *prev_end > Duration::minutes(5) {
+                gaps.push(TimeSpan {
+                    start: *prev_end,
+                    end: *next_start,
+                });
+            }
+        }
+
+        for (run_start, run_end, run_frames) in runs {
+            let run_end = run_end + Duration::minutes(1);
+            let (app, window, idle) = dominant(run_frames.iter().copied());
+            let mut cursor = run_start;
+            let mut overlapping: Vec<&ActivityCard> = cards
+                .iter()
+                .filter(|c| c.start < run_end && c.end > run_start)
+                .collect();
+            overlapping.sort_by_key(|c| c.start);
+            for card in overlapping {
+                if card.start > cursor {
+                    let raw_end = card.start.min(run_end);
+                    if raw_end > cursor {
+                        spans.push(raw_span(cursor, raw_end, &app, &window, idle));
+                    }
+                }
+                cursor = cursor.max(card.end.min(run_end));
+                if cursor >= run_end {
+                    break;
+                }
+            }
+            if cursor < run_end {
+                spans.push(raw_span(cursor, run_end, &app, &window, idle));
+            }
+        }
+
+        for gap in &gaps {
+            spans.push(TimelineSpan {
+                start: gap.start,
+                end: gap.end,
+                minutes: (gap.end - gap.start).num_minutes().max(0) as u32,
+                kind: "gap".into(),
+                title: "Нет наблюдений".into(),
+                app: None,
+                window: None,
+                category: None,
+                card_id: None,
+                idle: false,
+            });
+        }
+
+        spans.sort_by_key(|s| s.start);
+        Ok(DayTimeline {
+            day,
+            spans,
+            gaps,
+            events,
+            first_at,
+            last_at,
+        })
+    }
+
+    pub fn card_evidence(&self, id: &str) -> Result<Option<CardEvidence>> {
+        let Some(card) = self.db.get_card(id)? else {
+            return Ok(None);
+        };
+        let mut frames = self.db.frames_between(card.start, card.end)?;
+        if frames.len() > 24 {
+            let step = (frames.len() as f64 / 24.0).ceil() as usize;
+            frames = frames
+                .into_iter()
+                .enumerate()
+                .filter(|(i, _)| *i == 0 || i % step == 0)
+                .map(|(_, f)| f)
+                .take(24)
+                .collect();
+        }
+        Ok(Some(CardEvidence { card, frames }))
+    }
+
+    pub async fn regenerate_card(&self, id: &str) -> Result<TickReport> {
+        let card = self
+            .db
+            .get_card(id)?
+            .ok_or_else(|| CoreError::NotFound(format!("card {id}")))?;
+        if card.user_locked {
+            return Err(CoreError::Invalid("card is locked".into()));
+        }
+        let (start, end) = self
+            .db
+            .window_span_for_card(id)?
+            .unwrap_or((card.start, card.end));
+        if let Some(window_id) = self.db.window_id_for_card(id)? {
+            self.db.clear_window(&window_id)?;
+        }
+        self.journal.process_window(start, end, Utc::now()).await
+    }
+
+    pub async fn regenerate_day(&self, day: NaiveDate) -> Result<usize> {
+        let (start, end) = self.clock().bounds(day);
+        self.db.clear_day(start, end)?;
+        crate::journal::worker::run_day(&self.db, &self.config, self.llm.clone(), day).await
+    }
+
+    pub fn search(
+        &self,
+        q: &str,
+        day: Option<NaiveDate>,
+        app: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<Frame>> {
+        let (from, to) = match day {
+            Some(day) => {
+                let (a, b) = self.clock().bounds(day);
+                (Some(a), Some(b))
+            }
+            None => (None, None),
+        };
+        self.db.search_frames_filtered(q, from, to, app, limit)
+    }
+
+    pub fn settings(&self) -> Result<SettingsView> {
+        Ok(self.settings_from(&self.config, false))
+    }
+
+    fn settings_from(&self, cfg: &Config, restart_required: bool) -> SettingsView {
+        SettingsView {
+            data_dir: cfg.data_dir.display().to_string(),
+            config_path: cfg.config_path().display().to_string(),
+            api_bind: cfg.api.bind.clone(),
+            model: cfg.model().to_string(),
+            provider: cfg.llm.provider.clone(),
+            llm_ready: self.llm.ready(),
+            capture_enabled: cfg.capture.enabled,
+            paused: self.is_paused() || cfg.capture.paused,
+            interval_secs: cfg.capture.interval_secs,
+            idle_interval_secs: cfg.capture.idle_interval_secs,
+            keep_snapshots: cfg.capture.keep_snapshots,
+            allow_ocr: cfg.capture.allow_ocr,
+            excluded_apps: cfg.capture.excluded_apps.clone(),
+            excluded_url_patterns: cfg.capture.excluded_url_patterns.clone(),
+            journal_enabled: cfg.journal.enabled,
+            window_minutes: cfg.journal.window_minutes,
+            trailing_minutes: cfg.journal.trailing_minutes,
+            day_start_hour: cfg.journal.day_start_hour,
+            media_days: cfg.retention.media_days,
+            snapshot_max_gb: cfg.retention.snapshot_max_gb,
+            categories: self.db.categories().unwrap_or_default(),
+            apps: self.db.all_apps().unwrap_or_default(),
+            frames: self.db.frame_count().unwrap_or(0),
+            cards: self.db.card_count().unwrap_or(0),
+            restart_required,
+            permissions: self.permissions(),
+        }
+    }
+
+    /// Writes new settings to disk. Pause is applied immediately; every other
+    /// field is used the next time the daemon starts.
+    pub fn update_settings(&self, patch: SettingsPatch) -> Result<SettingsView> {
+        let mut cfg = (*self.config).clone();
+        let mut restart = false;
+        if let Some(v) = patch.capture_enabled {
+            if cfg.capture.enabled != v {
+                self.record_event(
+                    if v {
+                        "capture_enabled"
+                    } else {
+                        "capture_disabled"
+                    },
+                    "",
+                );
+            }
+            cfg.capture.enabled = v;
+            restart = true;
+        }
+        if let Some(v) = patch.interval_secs {
+            cfg.capture.interval_secs = v.clamp(5, 600);
+            restart = true;
+        }
+        if let Some(v) = patch.idle_interval_secs {
+            cfg.capture.idle_interval_secs = v.clamp(30, 3600);
+            restart = true;
+        }
+        if let Some(v) = patch.keep_snapshots {
+            cfg.capture.keep_snapshots = v;
+            restart = true;
+        }
+        if let Some(v) = patch.allow_ocr {
+            cfg.capture.allow_ocr = v;
+            restart = true;
+        }
+        if let Some(v) = patch.excluded_apps {
+            cfg.capture.excluded_apps = clean_list(v);
+            restart = true;
+        }
+        if let Some(v) = patch.excluded_url_patterns {
+            cfg.capture.excluded_url_patterns = clean_list(v);
+            restart = true;
+        }
+        if let Some(v) = patch.journal_enabled {
+            cfg.journal.enabled = v;
+            restart = true;
+        }
+        if let Some(v) = patch.trailing_minutes {
+            cfg.journal.trailing_minutes = v.clamp(5, 240);
+            restart = true;
+        }
+        if let Some(v) = patch.media_days {
+            cfg.retention.media_days = v.min(3650);
+            restart = true;
+        }
+        if let Some(v) = patch.snapshot_max_gb {
+            cfg.retention.snapshot_max_gb = v.clamp(0.1, 500.0);
+            restart = true;
+        }
+        if let Some(v) = patch.model {
+            if !v.trim().is_empty() {
+                cfg.llm.model = v.trim().to_string();
+                restart = true;
+            }
+        }
+        if let Some(v) = patch.provider {
+            if matches!(v.as_str(), "mock" | "genai" | "none") {
+                cfg.llm.provider = v;
+                restart = true;
+            }
+        }
+        if let Some(paused) = patch.paused {
+            cfg.capture.paused = paused;
+            self.set_paused(paused);
+        }
+        cfg.save()?;
+        Ok(self.settings_from(&cfg, restart))
+    }
+
+    pub fn focus_status(&self) -> Result<FocusStatus> {
+        let intention = self.db.active_intention()?;
+        let now = Utc::now();
+        let cards = self
+            .db
+            .cards_between(now - Duration::hours(6), now + Duration::minutes(1))?;
+        let current = cards
+            .iter()
+            .rev()
+            .find(|c| c.start <= now && c.end >= now - Duration::minutes(30))
+            .or_else(|| cards.last())
+            .cloned();
+        let mut recent: Vec<TimelineSpan> = cards
+            .iter()
+            .rev()
+            .take(5)
+            .map(|c| TimelineSpan {
+                start: c.start,
+                end: c.end,
+                minutes: c.active_minutes,
+                kind: "card".into(),
+                title: c.display_title().to_string(),
+                app: c.apps.primary.clone(),
+                window: None,
+                category: Some(c.display_category().to_string()),
+                card_id: Some(c.id.clone()),
+                idle: c.display_category() == "idle",
+            })
+            .collect();
+        recent.reverse();
+
+        let mut relation = Relation::Unknown;
+        let mut confidence: f32 = 0.0;
+        let mut reason = if intention.is_some() {
+            "Пока мало наблюдений, чтобы оценить фокус.".to_string()
+        } else {
+            "Поставьте цель на день, и я начну сравнивать с ней активность.".to_string()
+        };
+        let mut observed_at = None;
+
+        if let Some(card) = &current {
+            observed_at = Some(card.end);
+            let category = card.display_category();
+            let (r, c, why) = match category {
+                "work" => (
+                    Relation::SupportsIntention,
+                    0.74,
+                    "Текущее занятие относится к рабочей категории.",
+                ),
+                "distraction" => (
+                    Relation::PossibleDistraction,
+                    0.86,
+                    "Экран показывает отвлечение, а не рабочую задачу.",
+                ),
+                "personal" => (
+                    Relation::OtherWork,
+                    0.62,
+                    "Сейчас личные дела, а не заявленная цель.",
+                ),
+                "idle" => (
+                    Relation::Break,
+                    0.7,
+                    "Активности почти нет — похоже на паузу.",
+                ),
+                _ => (
+                    Relation::Unknown,
+                    0.3,
+                    "Категорию пока не удалось определить.",
+                ),
+            };
+            relation = r;
+            confidence = c;
+            reason = why.to_string();
+
+            if let Some(intent) = &intention {
+                let hay = format!(
+                    "{} {}",
+                    card.title.to_lowercase(),
+                    card.summary.to_lowercase()
+                );
+                let words: Vec<String> = intent
+                    .title
+                    .split_whitespace()
+                    .map(|w| {
+                        w.trim_matches(|c: char| !c.is_alphanumeric())
+                            .to_lowercase()
+                    })
+                    .filter(|w| w.chars().count() > 3)
+                    .collect();
+                if words.iter().any(|w| hay.contains(w)) {
+                    relation = Relation::SupportsIntention;
+                    confidence = confidence.max(0.9);
+                    reason = format!("Экран совпадает с целью «{}».", intent.title);
+                }
+            }
+        }
+
+        if intention.is_none() {
+            relation = Relation::Unknown;
+            confidence = 0.0;
+            reason = "Поставьте цель на день, и я начну сравнивать с ней активность.".to_string();
+        }
+
+        Ok(FocusStatus {
+            intention,
+            relation,
+            confidence,
+            reason,
+            observed_at,
+            current,
+            recent,
+        })
+    }
+
+    pub fn start_focus(&self, title: &str, project: Option<&str>) -> Result<FocusStatus> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(CoreError::Invalid("intention title is empty".into()));
+        }
+        self.db.start_intention(&util::clip(title, 160), project)?;
+        self.focus_status()
+    }
+
+    pub fn end_focus(&self, id: Option<&str>) -> Result<FocusStatus> {
+        let target = match id {
+            Some(id) => Some(id.to_string()),
+            None => self.db.active_intention()?.map(|i| i.id),
+        };
+        if let Some(id) = target {
+            self.db.end_intention(&id)?;
+        }
+        self.focus_status()
+    }
+
+    pub fn meetings(&self, day: NaiveDate) -> Result<Vec<Meeting>> {
+        self.detect_meetings(day)?;
+        self.db.meetings_for_day(day)
+    }
+
+    pub fn update_meeting_note(&self, id: &str, note: &str) -> Result<Option<Meeting>> {
+        self.db.update_meeting_note(id, note)
+    }
+
+    fn detect_meetings(&self, day: NaiveDate) -> Result<()> {
+        const APPS: &[&str] = &[
+            "zoom",
+            "google meet",
+            "meet.google",
+            "meet -",
+            "meet —",
+            "microsoft teams",
+            "teams",
+            "facetime",
+            "webex",
+            "whereby",
+            "around",
+            "discord",
+            "slack huddle",
+            "huddle",
+            "gather",
+            "jitsi",
+            "bluejeans",
+        ];
+        let (start, end) = self.clock().bounds(day);
+        let frames = self.db.frames_between(start, end)?;
+        let matching: Vec<&Frame> = frames
+            .iter()
+            .filter(|f| {
+                let hay = format!(
+                    "{} {}",
+                    f.app.as_deref().unwrap_or(""),
+                    f.window.as_deref().unwrap_or("")
+                )
+                .to_lowercase();
+                APPS.iter().any(|a| hay.contains(a))
+            })
+            .collect();
+        if matching.is_empty() {
+            return Ok(());
+        }
+
+        let mut sessions: Vec<(DateTime<Utc>, DateTime<Utc>, String, Vec<&Frame>)> = Vec::new();
+        for f in matching {
+            let app = f.app.clone().unwrap_or_else(|| "Meeting".into());
+            match sessions.last_mut() {
+                Some((_, s_end, s_app, s_frames))
+                    if f.captured_at - *s_end <= Duration::minutes(10)
+                        && app.eq_ignore_ascii_case(s_app) =>
+                {
+                    *s_end = f.captured_at;
+                    s_frames.push(f);
+                }
+                _ => sessions.push((f.captured_at, f.captured_at, app, vec![f])),
+            }
+        }
+
+        for (s_start, s_end, app, frames) in sessions {
+            let end_at = s_end + Duration::minutes(1);
+            if (end_at - s_start).num_minutes() < 3 {
+                continue;
+            }
+            let title = frames
+                .iter()
+                .filter_map(|f| f.window.clone())
+                .map(|w| w.trim().to_string())
+                .filter(|w| !w.is_empty() && !w.eq_ignore_ascii_case(&app))
+                .max_by_key(|w| w.chars().count())
+                .unwrap_or_else(|| format!("Встреча · {app}"));
+            let id = util::hash_hex(format!("{}|{}", app, util::ts(s_start)).as_bytes());
+            let meeting = Meeting {
+                id,
+                day: self.clock().day_of(s_start),
+                start: s_start,
+                end: end_at,
+                title: util::clip(&title, 120),
+                app,
+                participants: vec![],
+                note: String::new(),
+                summary: String::new(),
+                detected: true,
+                updated_at: Utc::now(),
+            };
+            self.db.upsert_meeting(&meeting)?;
+        }
+        Ok(())
     }
 
     pub fn status(&self) -> Result<EngineStatus> {
@@ -192,6 +830,9 @@ impl Engine {
             model: self.llm.model().to_string(),
             llm_ready: self.llm.ready(),
             data_dir: self.config.data_dir.display().to_string(),
+            capture_backend: self.capture_backend(),
+            capture_enabled: self.config.capture.enabled,
+            permissions: self.permissions(),
         })
     }
 
@@ -221,6 +862,178 @@ impl Engine {
     pub fn ingested(&self) -> u64 {
         self.ingested.load(Ordering::Relaxed)
     }
+}
+
+fn raw_span(
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+    app: &Option<String>,
+    window: &Option<String>,
+    idle: bool,
+) -> TimelineSpan {
+    TimelineSpan {
+        start,
+        end,
+        minutes: (end - start).num_minutes().max(0) as u32,
+        kind: "raw".into(),
+        title: window
+            .clone()
+            .or_else(|| app.clone())
+            .unwrap_or_else(|| "Наблюдение".into()),
+        app: app.clone(),
+        window: window.clone(),
+        category: None,
+        card_id: None,
+        idle,
+    }
+}
+
+fn dominant<'a>(frames: impl Iterator<Item = &'a Frame>) -> (Option<String>, Option<String>, bool) {
+    let mut apps: HashMap<String, u32> = HashMap::new();
+    let mut windows: HashMap<String, u32> = HashMap::new();
+    let mut total = 0;
+    let mut idle = 0;
+    for f in frames {
+        total += 1;
+        if f.idle {
+            idle += 1;
+        }
+        if let Some(app) = &f.app {
+            *apps.entry(app.clone()).or_default() += 1;
+        }
+        if let Some(window) = &f.window {
+            if !window.trim().is_empty() {
+                *windows.entry(window.clone()).or_default() += 1;
+            }
+        }
+    }
+    let app = apps.into_iter().max_by_key(|(_, n)| *n).map(|(a, _)| a);
+    let window = windows.into_iter().max_by_key(|(_, n)| *n).map(|(w, _)| w);
+    (app, window, total > 0 && idle == total)
+}
+
+fn stats_for(
+    cards: &[ActivityCard],
+    categories: &[Category],
+    active: u32,
+    distraction: u32,
+) -> DayStats {
+    let colors: HashMap<&str, (&str, &str)> = categories
+        .iter()
+        .map(|c| (c.id.as_str(), (c.name.as_str(), c.color.as_str())))
+        .collect();
+    let mut by_category: HashMap<String, CategoryTotal> = HashMap::new();
+    let mut by_app: HashMap<String, AppTotal> = HashMap::new();
+    let mut idle = 0;
+    let mut system = 0;
+    let mut switches = 0;
+    let mut prev_category = "";
+    let mut blocks: Vec<FocusBlock> = Vec::new();
+
+    for card in cards {
+        let cat = card.display_category();
+        if prev_category != cat {
+            switches += 1;
+            prev_category = cat;
+        }
+        if cat == "idle" {
+            idle += card.active_minutes;
+        }
+        if cat == "system" {
+            system += card.active_minutes;
+        }
+        let (name, color) = colors.get(cat).copied().unwrap_or((cat, "#78786F"));
+        let entry = by_category
+            .entry(cat.to_string())
+            .or_insert_with(|| CategoryTotal {
+                id: cat.to_string(),
+                name: name.to_string(),
+                color: color.to_string(),
+                ..Default::default()
+            });
+        entry.minutes += card.active_minutes;
+        entry.cards += 1;
+
+        if let Some(app) = &card.apps.primary {
+            let entry = by_app.entry(app.clone()).or_insert_with(|| AppTotal {
+                app: app.clone(),
+                ..Default::default()
+            });
+            entry.minutes += card.active_minutes;
+            entry.cards += 1;
+        }
+    }
+
+    // Merge adjacent work cards into focus blocks (up to a five-minute switch).
+    let mut open: Option<FocusBlock> = None;
+    for card in cards.iter().filter(|c| c.display_category() == "work") {
+        match open.as_mut() {
+            Some(block) if card.start - block.end <= Duration::minutes(5) => {
+                block.end = card.end;
+                block.minutes = (block.end - block.start).num_minutes().max(0) as u32;
+            }
+            Some(block) => {
+                blocks.push(FocusBlock {
+                    start: block.start,
+                    end: block.end,
+                    minutes: block.minutes,
+                    title: block.title.clone(),
+                });
+                *block = FocusBlock {
+                    start: card.start,
+                    end: card.end,
+                    minutes: card.active_minutes,
+                    title: card.display_title().to_string(),
+                };
+            }
+            None => {
+                open = Some(FocusBlock {
+                    start: card.start,
+                    end: card.end,
+                    minutes: card.active_minutes,
+                    title: card.display_title().to_string(),
+                });
+            }
+        }
+    }
+    if let Some(block) = open {
+        blocks.push(block);
+    }
+    let longest = blocks.iter().map(|b| b.minutes).max().unwrap_or(0);
+    let first_at = cards.first().map(|c| c.start);
+    let last_at = cards.last().map(|c| c.end);
+
+    let mut by_category: Vec<_> = by_category.into_values().collect();
+    by_category.sort_by_key(|c| std::cmp::Reverse(c.minutes));
+    let mut by_app: Vec<_> = by_app.into_values().collect();
+    by_app.sort_by_key(|c| std::cmp::Reverse(c.minutes));
+    by_app.truncate(8);
+
+    DayStats {
+        active_minutes: active,
+        distraction_minutes: distraction,
+        idle_minutes: idle,
+        system_minutes: system,
+        cards: cards.len() as u32,
+        switches,
+        longest_focus_minutes: longest,
+        first_at,
+        last_at,
+        by_category,
+        by_app,
+        focus_blocks: blocks,
+    }
+}
+
+fn clean_list(values: Vec<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    for v in values {
+        let v = v.trim().to_string();
+        if !v.is_empty() && !out.iter().any(|x: &String| x.eq_ignore_ascii_case(&v)) {
+            out.push(v);
+        }
+    }
+    out
 }
 
 fn totals(cards: &[ActivityCard]) -> (u32, u32) {

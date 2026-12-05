@@ -38,6 +38,14 @@ CREATE TABLE IF NOT EXISTS ui_events (
 );
 CREATE INDEX IF NOT EXISTS idx_ui_events_at ON ui_events(at);
 
+CREATE TABLE IF NOT EXISTS capture_events (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    at      TEXT NOT NULL,
+    kind    TEXT NOT NULL,
+    detail  TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_capture_events_at ON capture_events(at);
+
 CREATE TABLE IF NOT EXISTS journal_windows (
     id              TEXT PRIMARY KEY,
     start_at        TEXT NOT NULL,
@@ -128,3 +136,40 @@ CREATE TABLE IF NOT EXISTS journal_state (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+
+CREATE TABLE IF NOT EXISTS focus_intentions (
+    id          TEXT PRIMARY KEY,
+    title       TEXT NOT NULL,
+    project     TEXT,
+    started_at  TEXT NOT NULL,
+    ended_at    TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_focus_intentions_active ON focus_intentions(ended_at, started_at);
+
+CREATE TABLE IF NOT EXISTS focus_state (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    intention_id TEXT,
+    relation     TEXT NOT NULL DEFAULT 'unknown',
+    confidence   REAL NOT NULL DEFAULT 0,
+    reason       TEXT NOT NULL DEFAULT '',
+    observed_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_focus_state_time ON focus_state(observed_at);
+
+CREATE TABLE IF NOT EXISTS meetings (
+    id            TEXT PRIMARY KEY,
+    day           TEXT NOT NULL,
+    start_at      TEXT NOT NULL,
+    end_at        TEXT NOT NULL,
+    title         TEXT NOT NULL DEFAULT '',
+    app           TEXT NOT NULL DEFAULT '',
+    participants  TEXT NOT NULL DEFAULT '[]',
+    note          TEXT NOT NULL DEFAULT '',
+    summary       TEXT NOT NULL DEFAULT '',
+    detected      INTEGER NOT NULL DEFAULT 1,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL,
+    UNIQUE(start_at, app)
+);
+CREATE INDEX IF NOT EXISTS idx_meetings_day ON meetings(day, start_at);

@@ -207,6 +207,42 @@ impl Db {
         Ok(raw.and_then(|s| util::parse_ts(&s)))
     }
 
+    // ------------------------------------------------------- capture events
+
+    pub fn insert_capture_event(&self, event: &CaptureEvent) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO capture_events(at,kind,detail) VALUES (?1,?2,?3)",
+            params![util::ts(event.at), event.kind, event.detail],
+        )?;
+        Ok(())
+    }
+
+    pub fn capture_events_between(
+        &self,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<Vec<CaptureEvent>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT at,kind,detail FROM capture_events
+             WHERE at >= ?1 AND at < ?2 ORDER BY at ASC",
+        )?;
+        let rows = stmt.query_map(params![util::ts(from), util::ts(to)], |r| {
+            let raw: String = r.get(0)?;
+            Ok(CaptureEvent {
+                at: util::parse_ts(&raw).unwrap_or(from),
+                kind: r.get(1)?,
+                detail: r.get(2)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
     pub fn frame_count(&self) -> Result<i64> {
         let conn = self.lock();
         Ok(conn.query_row("SELECT COUNT(*) FROM frames", [], |r| r.get(0))?)
@@ -228,6 +264,56 @@ impl Db {
         let mut out = Vec::new();
         for r in rows {
             out.push(r?);
+        }
+        Ok(out)
+    }
+
+    pub fn search_frames_filtered(
+        &self,
+        q: &str,
+        from: Option<DateTime<Utc>>,
+        to: Option<DateTime<Utc>>,
+        app: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<Frame>> {
+        let conn = self.lock();
+        let fts = fts_query(q);
+        let from = from.map(util::ts);
+        let to = to.map(util::ts);
+        let app = app
+            .filter(|a| !a.trim().is_empty())
+            .map(|a| a.to_lowercase());
+        let limit = limit.min(100);
+        let mut out = Vec::new();
+        if fts.is_empty() {
+            let mut stmt = conn.prepare(
+                "SELECT id,captured_at,app,window,url,document,focused,device,text,text_source,
+                        snapshot_path,content_hash,simhash,idle,elements_json
+                 FROM frames
+                 WHERE (?1 IS NULL OR captured_at >= ?1)
+                   AND (?2 IS NULL OR captured_at < ?2)
+                   AND (?3 IS NULL OR lower(app) LIKE '%' || ?3 || '%')
+                 ORDER BY captured_at DESC LIMIT ?4",
+            )?;
+            let rows = stmt.query_map(params![from, to, app, limit], row_to_frame)?;
+            for r in rows {
+                out.push(r?);
+            }
+        } else {
+            let mut stmt = conn.prepare(
+                "SELECT f.id,f.captured_at,f.app,f.window,f.url,f.document,f.focused,f.device,f.text,
+                        f.text_source,f.snapshot_path,f.content_hash,f.simhash,f.idle,f.elements_json
+                 FROM frames_fts x JOIN frames f ON f.id = x.id
+                 WHERE frames_fts MATCH ?1
+                   AND (?2 IS NULL OR f.captured_at >= ?2)
+                   AND (?3 IS NULL OR f.captured_at < ?3)
+                   AND (?4 IS NULL OR lower(f.app) LIKE '%' || ?4 || '%')
+                 ORDER BY f.captured_at DESC LIMIT ?5",
+            )?;
+            let rows = stmt.query_map(params![fts, from, to, app, limit], row_to_frame)?;
+            for r in rows {
+                out.push(r?);
+            }
         }
         Ok(out)
     }
@@ -305,6 +391,21 @@ impl Db {
             out.push(r?);
         }
         Ok(out)
+    }
+
+    pub fn next_unfinished_window(&self, max_attempts: u32) -> Result<Option<JournalWindow>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id,start_at,end_at,status,attempt,evidence_hash,prompt_version,model,error
+             FROM journal_windows
+             WHERE status IN ('pending','processing','failed')
+               AND attempt < ?1
+               AND end_at <= ?2
+             ORDER BY start_at ASC LIMIT 1",
+        )?;
+        Ok(stmt
+            .query_row(params![max_attempts, util::ts(Utc::now())], row_to_window)
+            .optional()?)
     }
 
     pub fn window_counts(&self) -> Result<(i64, i64)> {
@@ -594,6 +695,216 @@ impl Db {
         Ok(())
     }
 
+    // --------------------------------------------------------------- focus
+
+    pub fn active_intention(&self) -> Result<Option<FocusIntention>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id,title,project,started_at,ended_at FROM focus_intentions
+             WHERE ended_at IS NULL ORDER BY started_at DESC LIMIT 1",
+        )?;
+        Ok(stmt
+            .query_row([], |r| {
+                Ok(FocusIntention {
+                    id: r.get(0)?,
+                    title: r.get(1)?,
+                    project: r.get(2)?,
+                    started_at: util::parse_ts(&r.get::<_, String>(3)?).unwrap_or_else(Utc::now),
+                    ended_at: r
+                        .get::<_, Option<String>>(4)?
+                        .and_then(|s| util::parse_ts(&s)),
+                    active: true,
+                })
+            })
+            .optional()?)
+    }
+
+    pub fn start_intention(&self, title: &str, project: Option<&str>) -> Result<FocusIntention> {
+        let now = Utc::now();
+        let id = uuid::Uuid::now_v7().to_string();
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "UPDATE focus_intentions SET ended_at=?1 WHERE ended_at IS NULL",
+            params![util::ts(now)],
+        )?;
+        tx.execute(
+            "INSERT INTO focus_intentions(id,title,project,started_at) VALUES (?1,?2,?3,?4)",
+            params![id, title, project, util::ts(now)],
+        )?;
+        tx.commit()?;
+        Ok(FocusIntention {
+            id,
+            title: title.to_string(),
+            project: project.map(str::to_string),
+            started_at: now,
+            ended_at: None,
+            active: true,
+        })
+    }
+
+    pub fn end_intention(&self, id: &str) -> Result<bool> {
+        let conn = self.lock();
+        let changed = conn.execute(
+            "UPDATE focus_intentions SET ended_at=?2 WHERE id=?1 AND ended_at IS NULL",
+            params![id, util::ts(Utc::now())],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn record_focus_state(
+        &self,
+        intention_id: Option<&str>,
+        relation: Relation,
+        confidence: f32,
+        reason: &str,
+    ) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO focus_state(intention_id,relation,confidence,reason,observed_at)
+             VALUES (?1,?2,?3,?4,?5)",
+            params![
+                intention_id,
+                relation.as_str(),
+                confidence as f64,
+                reason,
+                util::ts(Utc::now())
+            ],
+        )?;
+        Ok(())
+    }
+
+    // ------------------------------------------------------------- meetings
+
+    pub fn upsert_meeting(&self, m: &Meeting) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO meetings(id,day,start_at,end_at,title,app,participants,note,summary,
+                    detected,created_at,updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?11)
+             ON CONFLICT(id) DO UPDATE SET end_at=excluded.end_at, title=excluded.title,
+               participants=excluded.participants, summary=excluded.summary,
+               detected=excluded.detected, updated_at=excluded.updated_at",
+            params![
+                m.id,
+                m.day.to_string(),
+                util::ts(m.start),
+                util::ts(m.end),
+                m.title,
+                m.app,
+                serde_json::to_string(&m.participants)?,
+                m.note,
+                m.summary,
+                m.detected as i32,
+                util::ts(m.updated_at),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn meetings_for_day(&self, day: NaiveDate) -> Result<Vec<Meeting>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id,day,start_at,end_at,title,app,participants,note,summary,detected,updated_at
+             FROM meetings WHERE day=?1 ORDER BY start_at ASC",
+        )?;
+        let rows = stmt.query_map(params![day.to_string()], row_to_meeting)?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    pub fn update_meeting_note(&self, id: &str, note: &str) -> Result<Option<Meeting>> {
+        {
+            let conn = self.lock();
+            conn.execute(
+                "UPDATE meetings SET note=?2, updated_at=?3 WHERE id=?1",
+                params![id, note, util::ts(Utc::now())],
+            )?;
+        }
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id,day,start_at,end_at,title,app,participants,note,summary,detected,updated_at
+             FROM meetings WHERE id=?1",
+        )?;
+        Ok(stmt.query_row(params![id], row_to_meeting).optional()?)
+    }
+
+    // ------------------------------------------------------------ rebuild
+
+    pub fn window_id_for_card(&self, id: &str) -> Result<Option<String>> {
+        let conn = self.lock();
+        Ok(conn
+            .query_row(
+                "SELECT window_id FROM journal_cards WHERE id=?1",
+                params![id],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten())
+    }
+
+    pub fn window_span_for_card(&self, id: &str) -> Result<Option<(DateTime<Utc>, DateTime<Utc>)>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT w.start_at,w.end_at FROM journal_cards c
+             JOIN journal_windows w ON w.id = c.window_id WHERE c.id=?1",
+        )?;
+        Ok(stmt
+            .query_row(params![id], |r| {
+                let start = util::parse_ts(&r.get::<_, String>(0)?).unwrap_or_else(Utc::now);
+                let end = util::parse_ts(&r.get::<_, String>(1)?).unwrap_or_else(Utc::now);
+                Ok((start, end))
+            })
+            .optional()?)
+    }
+
+    pub fn clear_window(&self, window_id: &str) -> Result<()> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM journal_cards WHERE window_id=?1 AND user_locked=0",
+            params![window_id],
+        )?;
+        tx.execute(
+            "DELETE FROM journal_windows WHERE id=?1",
+            params![window_id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn clear_day(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> Result<()> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM journal_cards WHERE start_at >= ?1 AND start_at < ?2 AND user_locked=0",
+            params![util::ts(from), util::ts(to)],
+        )?;
+        tx.execute(
+            "DELETE FROM journal_windows WHERE start_at >= ?1 AND start_at < ?2",
+            params![util::ts(from), util::ts(to)],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn all_apps(&self) -> Result<Vec<String>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT app, COUNT(*) c FROM frames WHERE app IS NOT NULL AND app != ''
+             GROUP BY app ORDER BY c DESC LIMIT 30",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
     // ----------------------------------------------------------- state/runs
 
     pub fn state_get(&self, key: &str) -> Result<Option<String>> {
@@ -682,6 +993,23 @@ impl Db {
 fn parse_day(s: &str) -> NaiveDate {
     NaiveDate::parse_from_str(s, "%Y-%m-%d")
         .unwrap_or_else(|_| NaiveDate::from_ymd_opt(1970, 1, 1).unwrap())
+}
+
+fn row_to_meeting(r: &rusqlite::Row<'_>) -> rusqlite::Result<Meeting> {
+    let participants: String = r.get(6)?;
+    Ok(Meeting {
+        id: r.get(0)?,
+        day: parse_day(&r.get::<_, String>(1)?),
+        start: util::parse_ts(&r.get::<_, String>(2)?).unwrap_or_else(Utc::now),
+        end: util::parse_ts(&r.get::<_, String>(3)?).unwrap_or_else(Utc::now),
+        title: r.get(4)?,
+        app: r.get(5)?,
+        participants: serde_json::from_str(&participants).unwrap_or_default(),
+        note: r.get(7)?,
+        summary: r.get(8)?,
+        detected: r.get::<_, i64>(9)? != 0,
+        updated_at: util::parse_ts(&r.get::<_, String>(10)?).unwrap_or_else(Utc::now),
+    })
 }
 
 fn row_to_frame(r: &rusqlite::Row<'_>) -> rusqlite::Result<Frame> {
@@ -817,6 +1145,29 @@ mod tests {
         let found = db.search_frames("journal", 10).unwrap();
         assert_eq!(found.len(), 1);
         assert!(db.search_frames("!!!", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn capture_events_roundtrip_in_time_order() {
+        let db = Db::in_memory().unwrap();
+        let at = Utc.with_ymd_and_hms(2026, 3, 1, 10, 0, 0).unwrap();
+        for (offset, kind) in [(2, "screen_unlocked"), (0, "screen_locked")] {
+            db.insert_capture_event(&CaptureEvent {
+                at: at + chrono::Duration::minutes(offset),
+                kind: kind.into(),
+                detail: String::new(),
+            })
+            .unwrap();
+        }
+        let got = db
+            .capture_events_between(
+                at - chrono::Duration::hours(1),
+                at + chrono::Duration::hours(1),
+            )
+            .unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0].kind, "screen_locked");
+        assert_eq!(got[1].kind, "screen_unlocked");
     }
 
     #[test]

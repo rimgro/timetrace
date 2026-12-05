@@ -68,6 +68,18 @@ impl Journal {
         if !self.config.journal.enabled {
             return Ok(TickReport::idle(now, now));
         }
+
+        // A provider error or a crash must not leave a permanent hole. Retry the
+        // oldest unfinished window first; after maxAttempts it is skipped.
+        if let Some(window) = self
+            .db
+            .next_unfinished_window(self.config.journal.max_attempts)?
+        {
+            return self
+                .process_window(window.start_at, window.end_at, now)
+                .await;
+        }
+
         let cursor = self
             .db
             .state_get("cursor")?

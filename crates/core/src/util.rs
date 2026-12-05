@@ -158,6 +158,17 @@ impl DayClock {
         (start, start + Duration::days(1))
     }
 
+    /// Local clock hour (0–23) for `at`, used by dashboards and heatmaps.
+    pub fn local_hour(&self, at: DateTime<Utc>) -> u32 {
+        use chrono::Timelike;
+        (at + Duration::seconds(self.offset_seconds(at) as i64)).hour()
+    }
+
+    /// Local wall-clock time for `at`.
+    pub fn local_time(&self, at: DateTime<Utc>) -> DateTime<Utc> {
+        at + Duration::seconds(self.offset_seconds(at) as i64)
+    }
+
     /// The day label and its bounds for the instant `at`.
     pub fn day_bounds_at(&self, at: DateTime<Utc>) -> (NaiveDate, DateTime<Utc>, DateTime<Utc>) {
         let day = self.day_of(at);

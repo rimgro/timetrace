@@ -27,11 +27,22 @@ pub fn router(engine: Arc<Engine>) -> Router {
         .route("/v1/status", get(status))
         .route("/v1/journal/day", get(day))
         .route("/v1/journal/week", get(week))
+        .route("/v1/journal/week/dashboard", get(week_dashboard))
         .route("/v1/journal/cards/{id}", get(card).patch(edit_card))
+        .route("/v1/journal/cards/{id}/evidence", get(card_evidence))
+        .route("/v1/journal/cards/{id}/regenerate", post(regenerate_card))
+        .route("/v1/journal/regenerate", post(regenerate_day))
         .route("/v1/journal/recap", post(generate_recap).get(get_recap))
         .route("/v1/journal/tick", post(tick))
         .route("/v1/journal/runs", get(runs))
+        .route("/v1/journal/timeline", get(timeline))
         .route("/v1/categories", get(categories))
+        .route("/v1/settings", get(settings).patch(update_settings))
+        .route("/v1/focus", get(focus))
+        .route("/v1/focus/start", post(start_focus))
+        .route("/v1/focus/stop", post(stop_focus))
+        .route("/v1/meetings", get(meetings))
+        .route("/v1/meetings/{id}", axum::routing::patch(update_meeting))
         .route("/v1/frames", get(frames))
         .route("/v1/frames/{id}", get(frame))
         .route("/v1/snapshots/{*path}", get(snapshot))
@@ -100,12 +111,19 @@ struct WeekQuery {
 struct FramesQuery {
     from: Option<String>,
     to: Option<String>,
+    day: Option<String>,
     limit: Option<u32>,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct SearchQuery {
+    #[serde(default)]
     q: String,
+    #[serde(default)]
+    day: Option<String>,
+    #[serde(default)]
+    app: Option<String>,
     limit: Option<u32>,
 }
 
@@ -135,6 +153,62 @@ async fn week(
 ) -> Result<Json<WeekJournal>, CoreError> {
     let end = day_or_today(&engine, q.end.as_deref())?;
     Ok(Json(engine.week_journal(end)?))
+}
+
+async fn week_dashboard(
+    State(engine): State<Arc<Engine>>,
+    Query(q): Query<WeekQuery>,
+) -> Result<Json<WeekDashboard>, CoreError> {
+    let end = day_or_today(&engine, q.end.as_deref())?;
+    Ok(Json(engine.week_dashboard(end)?))
+}
+
+async fn timeline(
+    State(engine): State<Arc<Engine>>,
+    Query(q): Query<DayQuery>,
+) -> Result<Json<DayTimeline>, CoreError> {
+    let day = day_or_today(&engine, q.day.as_deref())?;
+    Ok(Json(engine.day_timeline(day)?))
+}
+
+async fn card_evidence(
+    State(engine): State<Arc<Engine>>,
+    Path(id): Path<String>,
+) -> Result<Json<CardEvidence>, CoreError> {
+    engine
+        .card_evidence(&id)?
+        .map(Json)
+        .ok_or_else(|| CoreError::NotFound(format!("card {id}")))
+}
+
+async fn regenerate_card(
+    State(engine): State<Arc<Engine>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, CoreError> {
+    let report = engine.regenerate_card(&id).await?;
+    Ok(Json(json!({
+        "started": report.started,
+        "status": report.status.as_str(),
+        "cards": report.cards,
+        "windowStart": util::ts(report.window_start),
+        "windowEnd": util::ts(report.window_end),
+        "issues": report.issues,
+        "error": report.error,
+    })))
+}
+
+#[derive(Deserialize)]
+struct RegenerateBody {
+    day: Option<String>,
+}
+
+async fn regenerate_day(
+    State(engine): State<Arc<Engine>>,
+    Json(body): Json<RegenerateBody>,
+) -> Result<Json<Value>, CoreError> {
+    let day = day_or_today(&engine, body.day.as_deref())?;
+    let cards = engine.regenerate_day(day).await?;
+    Ok(Json(json!({"day": day, "cards": cards})))
 }
 
 async fn card(
@@ -219,13 +293,19 @@ async fn frames(
     State(engine): State<Arc<Engine>>,
     Query(q): Query<FramesQuery>,
 ) -> Result<Json<Vec<Frame>>, CoreError> {
-    let now = chrono::Utc::now();
-    let from = q
-        .from
-        .as_deref()
-        .and_then(util::parse_ts)
-        .unwrap_or(now - chrono::Duration::hours(1));
-    let to = q.to.as_deref().and_then(util::parse_ts).unwrap_or(now);
+    let (from, to) = match q.day.as_deref() {
+        Some(raw) => engine.clock().bounds(parse_day(raw)?),
+        None => {
+            let now = chrono::Utc::now();
+            let from = q
+                .from
+                .as_deref()
+                .and_then(util::parse_ts)
+                .unwrap_or(now - chrono::Duration::hours(1));
+            let to = q.to.as_deref().and_then(util::parse_ts).unwrap_or(now);
+            (from, to)
+        }
+    };
     Ok(Json(engine.db.frames_page(
         from,
         to,
@@ -260,7 +340,16 @@ async fn search(
     State(engine): State<Arc<Engine>>,
     Query(q): Query<SearchQuery>,
 ) -> Result<Json<Vec<Frame>>, CoreError> {
-    Ok(Json(engine.db.search_frames(&q.q, q.limit.unwrap_or(20))?))
+    let day = match q.day.as_deref() {
+        Some(raw) if !raw.trim().is_empty() => Some(parse_day(raw)?),
+        _ => None,
+    };
+    Ok(Json(engine.search(
+        &q.q,
+        day,
+        q.app.as_deref(),
+        q.limit.unwrap_or(30),
+    )?))
 }
 
 #[derive(Serialize)]
@@ -281,6 +370,76 @@ async fn resume(State(engine): State<Arc<Engine>>) -> Json<Paused> {
 async fn retention(State(engine): State<Arc<Engine>>) -> Result<Json<Value>, CoreError> {
     engine.run_retention()?;
     Ok(Json(json!({"ok": true})))
+}
+
+async fn settings(State(engine): State<Arc<Engine>>) -> Result<Json<SettingsView>, CoreError> {
+    Ok(Json(engine.settings()?))
+}
+
+async fn update_settings(
+    State(engine): State<Arc<Engine>>,
+    Json(body): Json<SettingsPatch>,
+) -> Result<Json<SettingsView>, CoreError> {
+    Ok(Json(engine.update_settings(body)?))
+}
+
+async fn focus(State(engine): State<Arc<Engine>>) -> Result<Json<FocusStatus>, CoreError> {
+    Ok(Json(engine.focus_status()?))
+}
+
+#[derive(Deserialize)]
+struct FocusBody {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    project: Option<String>,
+}
+
+async fn start_focus(
+    State(engine): State<Arc<Engine>>,
+    Json(body): Json<FocusBody>,
+) -> Result<Json<FocusStatus>, CoreError> {
+    Ok(Json(
+        engine.start_focus(&body.title, body.project.as_deref())?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct StopFocusBody {
+    #[serde(default)]
+    id: Option<String>,
+}
+
+async fn stop_focus(
+    State(engine): State<Arc<Engine>>,
+    Json(body): Json<StopFocusBody>,
+) -> Result<Json<FocusStatus>, CoreError> {
+    Ok(Json(engine.end_focus(body.id.as_deref())?))
+}
+
+async fn meetings(
+    State(engine): State<Arc<Engine>>,
+    Query(q): Query<DayQuery>,
+) -> Result<Json<Vec<Meeting>>, CoreError> {
+    let day = day_or_today(&engine, q.day.as_deref())?;
+    Ok(Json(engine.meetings(day)?))
+}
+
+#[derive(Deserialize)]
+struct MeetingPatch {
+    #[serde(default)]
+    note: String,
+}
+
+async fn update_meeting(
+    State(engine): State<Arc<Engine>>,
+    Path(id): Path<String>,
+    Json(body): Json<MeetingPatch>,
+) -> Result<Json<Meeting>, CoreError> {
+    engine
+        .update_meeting_note(&id, &body.note)?
+        .map(Json)
+        .ok_or_else(|| CoreError::NotFound(format!("meeting {id}")))
 }
 
 impl IntoResponse for CoreError {
