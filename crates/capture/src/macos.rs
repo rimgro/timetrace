@@ -651,28 +651,6 @@ fn visual_hash(image: &image::DynamicImage) -> u64 {
     hash
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn visual_hash_is_stable_and_notices_a_screen_change() {
-        let flat = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
-            64,
-            32,
-            image::Rgba([20, 20, 20, 255]),
-        ));
-        let mut split = image::RgbaImage::new(64, 32);
-        for (x, _y, p) in split.enumerate_pixels_mut() {
-            let v = if x < 32 { 220 } else { 20 };
-            *p = image::Rgba([v, v, v, 255]);
-        }
-        let split = image::DynamicImage::ImageRgba8(split);
-        assert_eq!(visual_hash(&flat), visual_hash(&flat.clone()));
-        assert_ne!(visual_hash(&flat), visual_hash(&split));
-    }
-}
-
 fn capture_screen(active_bounds: Option<(f64, f64, f64, f64)>) -> Result<image::DynamicImage> {
     let monitors =
         xcap::Monitor::all().map_err(|e| CoreError::Capture(format!("monitors: {e}")))?;
@@ -781,5 +759,27 @@ fn browser_url(app: &str) -> Option<String> {
         Some(url)
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn visual_hash_is_stable_and_notices_a_screen_change() {
+        let flat = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            64,
+            32,
+            image::Rgba([20, 20, 20, 255]),
+        ));
+        let mut split = image::RgbaImage::new(64, 32);
+        for (x, _y, p) in split.enumerate_pixels_mut() {
+            let v = if x < 32 { 220 } else { 20 };
+            *p = image::Rgba([v, v, v, 255]);
+        }
+        let split = image::DynamicImage::ImageRgba8(split);
+        assert_eq!(visual_hash(&flat), visual_hash(&flat.clone()));
+        assert_ne!(visual_hash(&flat), visual_hash(&split));
     }
 }

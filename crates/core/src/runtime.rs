@@ -771,6 +771,7 @@ impl Engine {
     }
 
     fn detect_meetings(&self, day: NaiveDate) -> Result<()> {
+        type Session<'a> = (DateTime<Utc>, DateTime<Utc>, String, Vec<&'a Frame>);
         const APPS: &[&str] = &[
             "zoom",
             "google meet",
@@ -808,7 +809,7 @@ impl Engine {
             return Ok(());
         }
 
-        let mut sessions: Vec<(DateTime<Utc>, DateTime<Utc>, String, Vec<&Frame>)> = Vec::new();
+        let mut sessions: Vec<Session<'_>> = Vec::new();
         for f in matching {
             let app = f.app.clone().unwrap_or_else(|| "Meeting".into());
             match sessions.last_mut() {
