@@ -15,8 +15,10 @@ No original code or assets are used.
 Working end to end, with a real macOS capture path and a native desktop client.
 
 - **Capture** — screen, active window, browser URL, and Accessibility text via the
-  macOS AX API; OCR is a fallback when AX returns nothing. Frames are de-duplicated,
-  content-addressed and searchable.
+  macOS AX API; OCR is a fallback when AX returns nothing. Focus changes trigger an
+  immediate capture and are recorded as events; a perceptual pixel hash notices video
+  and canvas updates the text fingerprint misses. Capture pauses while the screen is
+  locked. Frames are de-duplicated, content-addressed and searchable.
 - **Journal** — 15-minute windows, evidence packs, schema-constrained LLM calls,
   a geometry validator with a repair loop, a second text pass, provisional cards
   and a day recap.

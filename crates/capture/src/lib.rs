@@ -14,14 +14,16 @@ pub mod macos;
 use async_trait::async_trait;
 
 use timetrace_core::Result;
-use timetrace_core::model::CaptureSample;
+use timetrace_core::model::{CaptureSample, CaptureTrigger};
 
 #[async_trait]
 pub trait CaptureBackend: Send {
     fn name(&self) -> &str;
 
     /// Returns `None` when nothing meaningful changed since the previous call.
-    async fn capture(&mut self) -> Result<Option<CaptureSample>>;
+    /// `trigger` says why the daemon asked: the periodic timer, a focus change,
+    /// or input. Backends may coalesce event triggers more tightly than the timer.
+    async fn capture(&mut self, trigger: CaptureTrigger) -> Result<Option<CaptureSample>>;
 }
 
 /// Builds the backend named by the config (`macos`, `mock`).

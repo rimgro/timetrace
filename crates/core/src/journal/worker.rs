@@ -510,6 +510,8 @@ mod tests {
             content_hash: util::hash_hex(text.as_bytes()),
             simhash: util::simhash(text) ^ (at.timestamp() as u64), // force distinct frames
             idle: false,
+            trigger: crate::model::CaptureTrigger::Timer,
+            visual_hash: 0,
             elements: vec![],
         }
     }

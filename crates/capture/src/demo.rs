@@ -2,7 +2,9 @@
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 
-use timetrace_core::model::{CaptureSample, CapturedFrame, Element, TextSource, UiEventBucket};
+use timetrace_core::model::{
+    CaptureSample, CaptureTrigger, CapturedFrame, Element, TextSource, UiEventBucket,
+};
 use timetrace_core::util::{self, DayClock};
 
 #[derive(Debug, Clone, Copy)]
@@ -112,6 +114,8 @@ fn sample(at: DateTime<Utc>, ep: &Episode) -> CaptureSample {
         content_hash: String::new(),
         simhash: 0,
         idle: false,
+        trigger: CaptureTrigger::Timer,
+        visual_hash: 0,
     };
     frame.seal();
     CaptureSample {

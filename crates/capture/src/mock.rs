@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Timelike, Utc};
 
 use timetrace_core::Result;
-use timetrace_core::model::CaptureSample;
+use timetrace_core::model::{CaptureSample, CaptureTrigger};
 
 use crate::CaptureBackend;
 
@@ -34,7 +34,7 @@ impl CaptureBackend for MockBackend {
         "mock"
     }
 
-    async fn capture(&mut self) -> Result<Option<CaptureSample>> {
+    async fn capture(&mut self, _trigger: CaptureTrigger) -> Result<Option<CaptureSample>> {
         let now = Utc::now();
         let minute = now.minute();
         if self.last_minute == Some(minute) {

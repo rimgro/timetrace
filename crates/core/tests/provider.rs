@@ -31,6 +31,8 @@ fn frame(at: chrono::DateTime<Utc>, app: &str, text: &str) -> Frame {
         content_hash: timetrace_core::util::hash_hex(text.as_bytes()),
         simhash: timetrace_core::util::simhash(text) ^ (at.timestamp() as u64),
         idle: false,
+        trigger: timetrace_core::model::CaptureTrigger::Timer,
+        visual_hash: 0,
         elements: vec![],
     }
 }

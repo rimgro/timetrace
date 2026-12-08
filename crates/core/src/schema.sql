@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS frames (
     content_hash      TEXT NOT NULL DEFAULT '',
     simhash           INTEGER NOT NULL DEFAULT 0,
     idle              INTEGER NOT NULL DEFAULT 0,
+    trigger           TEXT NOT NULL DEFAULT 'timer',
+    visual_hash       INTEGER NOT NULL DEFAULT 0,
     elements_json     TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_frames_time ON frames(captured_at);
@@ -32,6 +34,9 @@ CREATE VIRTUAL TABLE IF NOT EXISTS frames_fts USING fts5(
 CREATE TABLE IF NOT EXISTS ui_events (
     id      INTEGER PRIMARY KEY AUTOINCREMENT,
     at      TEXT NOT NULL,
+    kind    TEXT NOT NULL DEFAULT 'input',
+    app     TEXT,
+    window  TEXT,
     clicks  INTEGER NOT NULL DEFAULT 0,
     keys    INTEGER NOT NULL DEFAULT 0,
     scroll  INTEGER NOT NULL DEFAULT 0

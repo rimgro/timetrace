@@ -311,6 +311,8 @@ mod tests {
             content_hash: String::new(),
             simhash: util::simhash(text),
             idle: false,
+            trigger: crate::model::CaptureTrigger::Timer,
+            visual_hash: 0,
             elements: vec![],
         }
     }

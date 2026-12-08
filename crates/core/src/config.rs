@@ -41,6 +41,13 @@ pub struct CaptureConfig {
     pub paused: bool,
     /// Skip a frame whose simhash is this close to the previous one.
     pub dedupe_hamming: u32,
+    /// Store a frame when the screenshot's perceptual hash moved by more than
+    /// this many bits, even if the accessibility text did not change. This is
+    /// what notices video, canvas apps and animations.
+    pub visual_change_threshold: u32,
+    /// Keep capturing while the login session is locked. Off by default: the
+    /// lock screen has no useful context and only makes the snapshot store grow.
+    pub record_while_locked: bool,
     pub keep_snapshots: bool,
     pub allow_ocr: bool,
     pub ocr_languages: Vec<String>,
@@ -119,6 +126,8 @@ impl Default for CaptureConfig {
             idle_interval_secs: 120,
             paused: false,
             dedupe_hamming: 6,
+            visual_change_threshold: 6,
+            record_while_locked: false,
             keep_snapshots: true,
             allow_ocr: true,
             ocr_languages: vec!["eng".into(), "rus".into()],

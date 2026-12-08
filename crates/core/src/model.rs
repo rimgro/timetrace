@@ -37,6 +37,51 @@ impl TextSource {
     }
 }
 
+/// Why the capture loop kept this frame. The reference product stores the same
+/// idea in `frames.capture_trigger`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptureTrigger {
+    /// The periodic capture timer fired.
+    #[default]
+    Timer,
+    /// The frontmost application or window changed.
+    WindowChange,
+    /// The user produced input after a pause.
+    Input,
+    /// The pixels changed while the text did not.
+    Visual,
+    /// A static screen, flushed once per idle interval.
+    Idle,
+    /// The engine just started.
+    Startup,
+}
+
+impl CaptureTrigger {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Timer => "timer",
+            Self::WindowChange => "window_change",
+            Self::Input => "input",
+            Self::Visual => "visual",
+            Self::Idle => "idle",
+            Self::Startup => "startup",
+        }
+    }
+
+    #[allow(clippy::should_implement_trait)]
+    pub fn from_str(s: &str) -> Self {
+        match s {
+            "window_change" => Self::WindowChange,
+            "input" => Self::Input,
+            "visual" => Self::Visual,
+            "idle" => Self::Idle,
+            "startup" => Self::Startup,
+            _ => Self::Timer,
+        }
+    }
+}
+
 /// A flattened accessibility / OCR node. Coordinates are normalised to `0..1`
 /// so the same element means the same thing on every platform.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -92,6 +137,13 @@ pub struct CapturedFrame {
     /// True when the frame was taken because the screen was idle rather than changed.
     #[serde(default)]
     pub idle: bool,
+    /// What caused this frame to be captured.
+    #[serde(default)]
+    pub trigger: CaptureTrigger,
+    /// Perceptual hash of the screenshot (dHash, 64 bit). Zero when there is no
+    /// snapshot; used to notice visual changes the text fingerprint misses.
+    #[serde(default)]
+    pub visual_hash: u64,
 }
 
 impl CapturedFrame {
@@ -112,6 +164,20 @@ impl CapturedFrame {
         }
         self
     }
+}
+
+/// A focus change: a different app came to the front, or the focused window
+/// changed inside the same app. Stored in `ui_events` so a short switch leaves
+/// a trace even when no frame was kept.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FocusEvent {
+    pub at: DateTime<Utc>,
+    /// `app_switch` or `window_focus`.
+    pub kind: String,
+    pub app: String,
+    #[serde(default)]
+    pub window: String,
 }
 
 /// Aggregated input activity for one observation bucket. Contents of keystrokes
@@ -146,6 +212,10 @@ pub struct Frame {
     pub content_hash: String,
     pub simhash: u64,
     pub idle: bool,
+    #[serde(default)]
+    pub trigger: CaptureTrigger,
+    #[serde(default)]
+    pub visual_hash: u64,
     #[serde(default)]
     pub elements: Vec<Element>,
 }

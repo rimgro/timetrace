@@ -10,12 +10,26 @@ use std::process::Command;
 
 use accessibility::{AXAttribute, AXUIElement};
 use accessibility_sys::AXIsProcessTrustedWithOptions;
+use appkit_nsworkspace_bindings::{
+    INSRunningApplication, INSWorkspace, NSString_NSStringExtensionMethods, NSWorkspace,
+};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
-use core_foundation::base::{CFType, TCFType};
+use core_foundation::base::{CFGetTypeID, CFType, CFTypeRef, TCFType};
 use core_foundation::boolean::CFBoolean;
-use core_foundation::dictionary::CFDictionary;
-use core_foundation::string::CFString;
+use core_foundation::dictionary::{
+    CFDictionary, CFDictionaryGetTypeID, CFDictionaryGetValueIfPresent, CFDictionaryRef,
+};
+use core_foundation::number::{
+    CFNumberGetTypeID, CFNumberGetValue, CFNumberRef, kCFNumberSInt64Type,
+};
+use core_foundation::string::{CFString, CFStringGetTypeID, CFStringRef};
+use core_graphics::base::boolean_t;
+use core_graphics::display::{
+    CFArrayGetCount, CFArrayGetValueAtIndex, CGWindowListCopyWindowInfo, CGWindowListOption,
+    kCGNullWindowID, kCGWindowListExcludeDesktopElements, kCGWindowListOptionOnScreenOnly,
+};
+use core_graphics::geometry::CGRect;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
@@ -44,7 +58,7 @@ unsafe extern "C" {
 }
 
 use timetrace_core::config::CaptureConfig;
-use timetrace_core::model::{CaptureSample, CapturedFrame, Element, TextSource};
+use timetrace_core::model::{CaptureSample, CaptureTrigger, CapturedFrame, Element, TextSource};
 use timetrace_core::util;
 use timetrace_core::{CoreError, Result};
 
@@ -55,6 +69,8 @@ pub struct MacBackend {
     last_at: Option<DateTime<Utc>>,
     last_emit_at: Option<DateTime<Utc>>,
     last_hash: String,
+    last_visual: u64,
+    have_visual: bool,
 }
 
 impl MacBackend {
@@ -64,6 +80,188 @@ impl MacBackend {
             last_at: None,
             last_emit_at: None,
             last_hash: String::new(),
+            last_visual: 0,
+            have_visual: false,
+        }
+    }
+}
+
+/// The frontmost app and window. `active-win` occasionally fails to match the
+/// frontmost app to an on-screen window (notably after lock/unlock and
+/// full-screen transitions); the NSWorkspace fallback still gives the app and
+/// its pid so accessibility text is not lost.
+#[derive(Debug, Clone)]
+pub struct Frontmost {
+    pub app: String,
+    pub window: String,
+    pub window_id: String,
+    pub pid: i32,
+    pub bounds: Option<(f64, f64, f64, f64)>,
+}
+
+pub fn frontmost() -> Option<Frontmost> {
+    // The WindowServer's on-screen list is ordered front to back and is live for
+    // any process. NSWorkspace (and therefore the active-win crate) caches the
+    // frontmost app in a daemon without a Cocoa run loop: it keeps returning the
+    // app that was in front when the engine started. That was the silent
+    // metadata outage. Ask the WindowServer directly first.
+    if let Some(front) = cg_frontmost() {
+        return Some(front);
+    }
+    let (app, pid) = match ns_frontmost() {
+        Some(app) => Some(app),
+        None => active_win_pos_rs::get_active_window()
+            .ok()
+            .filter(|w| !w.app_name.is_empty())
+            .map(|w| (w.app_name, w.process_id as i32)),
+    }?;
+    let win = active_win_pos_rs::get_active_window()
+        .ok()
+        .filter(|w| w.process_id as i32 == pid);
+    Some(Frontmost {
+        app,
+        window: win
+            .as_ref()
+            .map(|w| w.title.clone())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_default(),
+        window_id: win
+            .as_ref()
+            .map(|w| w.window_id.clone())
+            .unwrap_or_default(),
+        pid,
+        bounds: win.as_ref().map(|w| {
+            (
+                w.position.x,
+                w.position.y,
+                w.position.width,
+                w.position.height,
+            )
+        }),
+    })
+}
+
+/// The frontmost visible window, straight from the WindowServer. The first
+/// layer-0 window in the on-screen list is the one the user is looking at.
+fn cg_frontmost() -> Option<Frontmost> {
+    const OPTIONS: CGWindowListOption =
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements;
+    let list = unsafe { CGWindowListCopyWindowInfo(OPTIONS, kCGNullWindowID) };
+    if list.is_null() {
+        return None;
+    }
+    let count = unsafe { CFArrayGetCount(list) };
+    let mut front = None;
+    for i in 0..count {
+        let dict = unsafe { CFArrayGetValueAtIndex(list, i) as CFDictionaryRef };
+        if dict.is_null() {
+            continue;
+        }
+        if dict_i64(dict, "kCGWindowLayer") != Some(0) {
+            continue;
+        }
+        if dict_i64(dict, "kCGWindowAlpha").unwrap_or(1) <= 0 {
+            continue;
+        }
+        let Some(rect) = dict_rect(dict, "kCGWindowBounds") else {
+            continue;
+        };
+        if rect.size.width < 50.0 || rect.size.height < 50.0 {
+            continue;
+        }
+        let Some(pid) = dict_i64(dict, "kCGWindowOwnerPID") else {
+            continue;
+        };
+        let Some(app) = dict_string(dict, "kCGWindowOwnerName") else {
+            continue;
+        };
+        if app.is_empty() {
+            continue;
+        }
+        front = Some(Frontmost {
+            app,
+            window: dict_string(dict, "kCGWindowName").unwrap_or_default(),
+            window_id: dict_i64(dict, "kCGWindowNumber")
+                .map(|n| n.to_string())
+                .unwrap_or_default(),
+            pid: pid as i32,
+            bounds: Some((
+                rect.origin.x,
+                rect.origin.y,
+                rect.size.width,
+                rect.size.height,
+            )),
+        });
+        break;
+    }
+    unsafe { CFRelease(list as CFTypeRef) };
+    front
+}
+
+fn dict_value(dict: CFDictionaryRef, key: &str) -> Option<*const std::ffi::c_void> {
+    let cf_key = CFString::new(key);
+    let mut value: *const std::ffi::c_void = std::ptr::null();
+    let found = unsafe {
+        CFDictionaryGetValueIfPresent(dict, cf_key.as_CFTypeRef() as *const _, &mut value)
+    };
+    if found != 0 { Some(value) } else { None }
+}
+
+fn dict_i64(dict: CFDictionaryRef, key: &str) -> Option<i64> {
+    let value = dict_value(dict, key)?;
+    if unsafe { CFGetTypeID(value) } != unsafe { CFNumberGetTypeID() } {
+        return None;
+    }
+    let number = value as CFNumberRef;
+    let mut out = 0i64;
+    let ok =
+        unsafe { CFNumberGetValue(number, kCFNumberSInt64Type, (&mut out as *mut i64).cast()) };
+    if ok { Some(out) } else { None }
+}
+
+fn dict_string(dict: CFDictionaryRef, key: &str) -> Option<String> {
+    let value = dict_value(dict, key)?;
+    if unsafe { CFGetTypeID(value) } != unsafe { CFStringGetTypeID() } {
+        return None;
+    }
+    let string = unsafe { CFString::wrap_under_get_rule(value as CFStringRef) };
+    Some(string.to_string())
+}
+
+fn dict_rect(dict: CFDictionaryRef, key: &str) -> Option<CGRect> {
+    let value = dict_value(dict, key)?;
+    if unsafe { CFGetTypeID(value) } != unsafe { CFDictionaryGetTypeID() } {
+        return None;
+    }
+    let mut rect: CGRect = unsafe { std::mem::zeroed() };
+    unsafe { CGRectMakeWithDictionaryRepresentation(value as CFDictionaryRef, &mut rect) };
+    Some(rect)
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGRectMakeWithDictionaryRepresentation(
+        dict: CFDictionaryRef,
+        rect: *mut CGRect,
+    ) -> boolean_t;
+}
+
+fn ns_frontmost() -> Option<(String, i32)> {
+    unsafe {
+        let app = NSWorkspace::sharedWorkspace().frontmostApplication();
+        let pid = app.processIdentifier();
+        let name = app.localizedName();
+        let cstr = name.UTF8String();
+        if cstr.is_null() {
+            return None;
+        }
+        let name = std::ffi::CStr::from_ptr(cstr)
+            .to_string_lossy()
+            .into_owned();
+        if name.is_empty() {
+            None
+        } else {
+            Some((name, pid))
         }
     }
 }
@@ -74,10 +272,17 @@ impl CaptureBackend for MacBackend {
         "macos"
     }
 
-    async fn capture(&mut self) -> Result<Option<CaptureSample>> {
+    async fn capture(&mut self, trigger: CaptureTrigger) -> Result<Option<CaptureSample>> {
         let now = Utc::now();
+        // A focus change should be caught immediately instead of waiting for
+        // the timer, but a burst of switches still needs coalescing.
+        let min_gap = if trigger == CaptureTrigger::Timer {
+            Duration::seconds(self.config.interval_secs as i64)
+        } else {
+            Duration::milliseconds(500)
+        };
         if let Some(last) = self.last_at {
-            if now - last < Duration::seconds(self.config.interval_secs as i64) {
+            if now - last < min_gap {
                 return Ok(None);
             }
         }
@@ -93,27 +298,20 @@ impl CaptureBackend for MacBackend {
             ));
         }
 
-        let active = active_win_pos_rs::get_active_window().ok();
-        let app = active
+        let front = frontmost();
+        let app = front
             .as_ref()
-            .map(|w| w.app_name.clone())
+            .map(|f| f.app.clone())
             .filter(|s| !s.is_empty());
-        let mut window = active
+        let mut window = front
             .as_ref()
-            .map(|w| w.title.clone())
+            .map(|f| f.window.clone())
             .filter(|s| !s.is_empty());
-        let pid = active.as_ref().map(|w| w.process_id as i32);
+        let pid = front.as_ref().map(|f| f.pid);
         // Pick the display the active window sits on. Capturing the primary
         // monitor regardless of focus is how a second-monitor setup ends up
         // storing nothing but wallpaper.
-        let active_bounds = active.as_ref().map(|w| {
-            (
-                w.position.x,
-                w.position.y,
-                w.position.width,
-                w.position.height,
-            )
-        });
+        let active_bounds = front.as_ref().and_then(|f| f.bounds);
 
         // AX first. With permission this replaces a slow full-screen OCR pass
         // for almost every native and browser window.
@@ -142,6 +340,7 @@ impl CaptureBackend for MacBackend {
         };
 
         let image = capture_screen(active_bounds)?;
+        let visual = visual_hash(&image);
         let mut png = Vec::new();
         image
             .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
@@ -194,11 +393,19 @@ impl CaptureBackend for MacBackend {
             content_hash: String::new(),
             simhash: 0,
             idle: false,
+            trigger,
+            visual_hash: visual,
         };
         frame.seal();
 
-        let unchanged = frame.content_hash == self.last_hash;
+        let content_changed = frame.content_hash != self.last_hash;
+        let visual_changed = self.have_visual
+            && util::hamming(frame.visual_hash, self.last_visual)
+                > self.config.visual_change_threshold;
+        let unchanged = !content_changed && !visual_changed;
         self.last_hash = frame.content_hash.clone();
+        self.last_visual = frame.visual_hash;
+        self.have_visual = true;
         self.last_at = Some(now);
 
         // A static screen still proves presence. Emit an idle frame once per
@@ -211,6 +418,13 @@ impl CaptureBackend for MacBackend {
             return Ok(None);
         }
         frame.idle = unchanged;
+        frame.trigger = if unchanged {
+            CaptureTrigger::Idle
+        } else if trigger == CaptureTrigger::Timer && visual_changed && !content_changed {
+            CaptureTrigger::Visual
+        } else {
+            trigger
+        };
         self.last_emit_at = Some(now);
 
         Ok(Some(CaptureSample {
@@ -419,6 +633,46 @@ fn attr_string(element: &AXUIElement, name: &str) -> Option<String> {
     }
 }
 
+/// 64-bit difference hash of the screenshot. Downscaled to 9x8 grayscale, so
+/// the menu-bar clock and the cursor stay below the threshold while video,
+/// canvas apps and animations move it.
+fn visual_hash(image: &image::DynamicImage) -> u64 {
+    let small = image
+        .resize_exact(9, 8, image::imageops::FilterType::Triangle)
+        .to_luma8();
+    let mut hash = 0u64;
+    for y in 0..8 {
+        for x in 0..8 {
+            let left = small.get_pixel(x, y)[0];
+            let right = small.get_pixel(x + 1, y)[0];
+            hash = (hash << 1) | (left > right) as u64;
+        }
+    }
+    hash
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn visual_hash_is_stable_and_notices_a_screen_change() {
+        let flat = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            64,
+            32,
+            image::Rgba([20, 20, 20, 255]),
+        ));
+        let mut split = image::RgbaImage::new(64, 32);
+        for (x, _y, p) in split.enumerate_pixels_mut() {
+            let v = if x < 32 { 220 } else { 20 };
+            *p = image::Rgba([v, v, v, 255]);
+        }
+        let split = image::DynamicImage::ImageRgba8(split);
+        assert_eq!(visual_hash(&flat), visual_hash(&flat.clone()));
+        assert_ne!(visual_hash(&flat), visual_hash(&split));
+    }
+}
+
 fn capture_screen(active_bounds: Option<(f64, f64, f64, f64)>) -> Result<image::DynamicImage> {
     let monitors =
         xcap::Monitor::all().map_err(|e| CoreError::Capture(format!("monitors: {e}")))?;
@@ -463,14 +717,30 @@ fn ocr(png: &[u8], languages: &[String]) -> Option<String> {
     } else {
         languages.join("+")
     };
-    let output = Command::new("tesseract")
+    // A GUI app started by LaunchServices gets launchd's PATH, which does not
+    // include Homebrew. Absolute candidates keep the OCR fallback alive in the
+    // packaged bundle; the bare name still works for terminal runs.
+    let program = ["/opt/homebrew/bin/tesseract", "/usr/local/bin/tesseract"]
+        .into_iter()
+        .find(|p| std::path::Path::new(p).exists())
+        .unwrap_or("tesseract");
+    let mut command = Command::new(program);
+    command
         .arg(&path)
         .arg("stdout")
         .arg("-l")
         .arg(&langs)
         .arg("--psm")
-        .arg("6")
-        .output();
+        .arg("6");
+    if std::env::var_os("TESSDATA_PREFIX").is_none() {
+        for dir in ["/opt/homebrew/share/tessdata", "/usr/local/share/tessdata"] {
+            if std::path::Path::new(dir).is_dir() {
+                command.env("TESSDATA_PREFIX", dir);
+                break;
+            }
+        }
+    }
+    let output = command.output();
     let _ = std::fs::remove_file(&path);
     let output = output.ok()?;
     if !output.status.success() {

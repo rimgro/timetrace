@@ -93,6 +93,44 @@ impl Engine {
         }
     }
 
+    /// Records an app/window focus change. These are cheaper and more frequent
+    /// than frames, so they live in `ui_events` and survive deduplication.
+    pub fn record_focus_event(&self, kind: &str, app: &str, window: &str) {
+        let event = FocusEvent {
+            at: Utc::now(),
+            kind: kind.to_string(),
+            app: app.to_string(),
+            window: window.to_string(),
+        };
+        if let Err(err) = self.db.insert_focus_event(&event) {
+            tracing::warn!("focus event {kind} was not stored: {err}");
+        }
+    }
+
+    /// The capture loop must not even record the name of an excluded app.
+    pub fn is_excluded_app(&self, app: &str) -> bool {
+        let app = app.to_lowercase();
+        self.config
+            .capture
+            .excluded_apps
+            .iter()
+            .any(|a| !a.is_empty() && app.contains(&a.to_lowercase()))
+    }
+
+    /// Focus events only carry the app and window title, but a title can be as
+    /// sensitive as a URL. Apply the same window filters the frame path uses.
+    pub fn is_excluded_focus(&self, app: &str, window: &str) -> bool {
+        if self.is_excluded_app(app) {
+            return true;
+        }
+        let window = window.to_lowercase();
+        self.config
+            .capture
+            .excluded_url_patterns
+            .iter()
+            .any(|p| wildcard_match(&p.to_lowercase(), &window))
+    }
+
     pub fn set_capture_backend(&self, name: &str) {
         if let Ok(mut guard) = self.captured_backend.lock() {
             *guard = name.to_string();
@@ -132,10 +170,15 @@ impl Engine {
         frame.seal();
 
         // Cheap duplicate guard: the capture backend may sample faster than the screen changes.
+        // The pixel hash is part of it, or a visually different window with the
+        // same title and text (two Finder windows, for example) would be lost.
         if let Some(last) = self.last_visible_frame()? {
+            let same_pixels = util::hamming(last.visual_hash, frame.visual_hash)
+                <= self.config.capture.visual_change_threshold;
             if last.content_hash == frame.content_hash
                 && last.app == frame.app
                 && last.window == frame.window
+                && same_pixels
                 && (frame.captured_at - last.captured_at) < Duration::seconds(30)
             {
                 return Ok(None);
@@ -169,6 +212,8 @@ impl Engine {
             content_hash: frame.content_hash,
             simhash: frame.simhash,
             idle: frame.idle,
+            trigger: frame.trigger,
+            visual_hash: frame.visual_hash,
             elements: frame.elements,
         };
         self.db.insert_frame(&stored, &sample.events)?;
@@ -185,14 +230,7 @@ impl Engine {
     }
 
     fn is_excluded(&self, frame: &CapturedFrame) -> bool {
-        let app = frame.app.as_deref().unwrap_or("").to_lowercase();
-        if self
-            .config
-            .capture
-            .excluded_apps
-            .iter()
-            .any(|a| !a.is_empty() && app.contains(&a.to_lowercase()))
-        {
+        if self.is_excluded_app(frame.app.as_deref().unwrap_or("")) {
             return true;
         }
         let url = frame.url.as_deref().unwrap_or("").to_lowercase();

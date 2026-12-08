@@ -37,6 +37,7 @@ impl Db {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.execute_batch(SCHEMA)?;
+        migrate_columns(&conn)?;
         let db = Self {
             conn: Mutex::new(conn),
             path,
@@ -110,8 +111,8 @@ impl Db {
         let tx = conn.transaction()?;
         tx.execute(
             "INSERT INTO frames(id,captured_at,app,window,url,document,focused,device,text,text_source,
-                                snapshot_path,content_hash,simhash,idle,elements_json)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)
+                                snapshot_path,content_hash,simhash,idle,elements_json,trigger,visual_hash)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)
              ON CONFLICT(id) DO NOTHING",
             params![
                 frame.id,
@@ -129,6 +130,8 @@ impl Db {
                 frame.simhash as i64,
                 frame.idle as i32,
                 serde_json::to_string(&frame.elements)?,
+                frame.trigger.as_str(),
+                frame.visual_hash as i64,
             ],
         )?;
         tx.execute(
@@ -154,7 +157,7 @@ impl Db {
         let conn = self.lock();
         let mut stmt = conn.prepare(
             "SELECT id,captured_at,app,window,url,document,focused,device,text,text_source,
-                    snapshot_path,content_hash,simhash,idle,elements_json
+                    snapshot_path,content_hash,simhash,idle,elements_json,trigger,visual_hash
              FROM frames WHERE captured_at >= ?1 AND captured_at < ?2
              ORDER BY captured_at ASC",
         )?;
@@ -175,7 +178,7 @@ impl Db {
         let conn = self.lock();
         let mut stmt = conn.prepare(
             "SELECT id,captured_at,app,window,url,document,focused,device,text,text_source,
-                    snapshot_path,content_hash,simhash,idle,elements_json
+                    snapshot_path,content_hash,simhash,idle,elements_json,trigger,visual_hash
              FROM frames WHERE captured_at >= ?1 AND captured_at < ?2
              ORDER BY captured_at DESC LIMIT ?3",
         )?;
@@ -194,7 +197,7 @@ impl Db {
         let conn = self.lock();
         let mut stmt = conn.prepare(
             "SELECT id,captured_at,app,window,url,document,focused,device,text,text_source,
-                    snapshot_path,content_hash,simhash,idle,elements_json
+                    snapshot_path,content_hash,simhash,idle,elements_json,trigger,visual_hash
              FROM frames WHERE id = ?1",
         )?;
         Ok(stmt.query_row(params![id], row_to_frame).optional()?)
@@ -208,6 +211,17 @@ impl Db {
     }
 
     // ------------------------------------------------------- capture events
+
+    /// A focus change is kept even when the frame behind it was deduplicated,
+    /// so a short switch still shows up in the day.
+    pub fn insert_focus_event(&self, event: &FocusEvent) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO ui_events(at,kind,app,window) VALUES (?1,?2,?3,?4)",
+            params![util::ts(event.at), event.kind, event.app, event.window],
+        )?;
+        Ok(())
+    }
 
     pub fn insert_capture_event(&self, event: &CaptureEvent) -> Result<()> {
         let conn = self.lock();
@@ -256,7 +270,8 @@ impl Db {
         }
         let mut stmt = conn.prepare(
             "SELECT f.id,f.captured_at,f.app,f.window,f.url,f.document,f.focused,f.device,f.text,
-                    f.text_source,f.snapshot_path,f.content_hash,f.simhash,f.idle,f.elements_json
+                    f.text_source,f.snapshot_path,f.content_hash,f.simhash,f.idle,f.elements_json,
+                    f.trigger,f.visual_hash
              FROM frames_fts x JOIN frames f ON f.id = x.id
              WHERE frames_fts MATCH ?1 ORDER BY f.captured_at DESC LIMIT ?2",
         )?;
@@ -288,7 +303,7 @@ impl Db {
         if fts.is_empty() {
             let mut stmt = conn.prepare(
                 "SELECT id,captured_at,app,window,url,document,focused,device,text,text_source,
-                        snapshot_path,content_hash,simhash,idle,elements_json
+                        snapshot_path,content_hash,simhash,idle,elements_json,trigger,visual_hash
                  FROM frames
                  WHERE (?1 IS NULL OR captured_at >= ?1)
                    AND (?2 IS NULL OR captured_at < ?2)
@@ -302,7 +317,8 @@ impl Db {
         } else {
             let mut stmt = conn.prepare(
                 "SELECT f.id,f.captured_at,f.app,f.window,f.url,f.document,f.focused,f.device,f.text,
-                        f.text_source,f.snapshot_path,f.content_hash,f.simhash,f.idle,f.elements_json
+                        f.text_source,f.snapshot_path,f.content_hash,f.simhash,f.idle,f.elements_json,
+                        f.trigger,f.visual_hash
                  FROM frames_fts x JOIN frames f ON f.id = x.id
                  WHERE frames_fts MATCH ?1
                    AND (?2 IS NULL OR f.captured_at >= ?2)
@@ -1029,8 +1045,33 @@ fn row_to_frame(r: &rusqlite::Row<'_>) -> rusqlite::Result<Frame> {
         content_hash: r.get(11)?,
         simhash: r.get::<_, i64>(12)? as u64,
         idle: r.get::<_, i64>(13)? != 0,
+        trigger: CaptureTrigger::from_str(&r.get::<_, String>(15)?),
+        visual_hash: r.get::<_, i64>(16)? as u64,
         elements: serde_json::from_str(&elements_json).unwrap_or_default(),
     })
+}
+
+/// Adds columns introduced after a database was created. `CREATE TABLE IF NOT
+/// EXISTS` leaves existing tables alone, so every additive schema change needs
+/// an explicit ALTER here. Defaults keep old rows readable.
+fn migrate_columns(conn: &Connection) -> Result<()> {
+    fn add(conn: &Connection, table: &str, column: &str, ddl: &str) -> Result<()> {
+        let exists = {
+            let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+            let mut names = stmt.query_map([], |row| row.get::<_, String>(1))?;
+            names.by_ref().flatten().any(|name| name == column)
+        };
+        if !exists {
+            conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {ddl}"))?;
+        }
+        Ok(())
+    }
+    add(conn, "frames", "trigger", "TEXT NOT NULL DEFAULT 'timer'")?;
+    add(conn, "frames", "visual_hash", "INTEGER NOT NULL DEFAULT 0")?;
+    add(conn, "ui_events", "kind", "TEXT NOT NULL DEFAULT 'input'")?;
+    add(conn, "ui_events", "app", "TEXT")?;
+    add(conn, "ui_events", "window", "TEXT")?;
+    Ok(())
 }
 
 fn row_to_window(r: &rusqlite::Row<'_>) -> rusqlite::Result<JournalWindow> {
@@ -1124,6 +1165,8 @@ mod tests {
             content_hash: util::hash_hex(text.as_bytes()),
             simhash: util::simhash(text),
             idle: false,
+            trigger: CaptureTrigger::Timer,
+            visual_hash: 0,
             elements: vec![],
         }
     }
@@ -1145,6 +1188,39 @@ mod tests {
         let found = db.search_frames("journal", 10).unwrap();
         assert_eq!(found.len(), 1);
         assert!(db.search_frames("!!!", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn old_databases_get_the_new_capture_columns() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE frames (
+                    id TEXT PRIMARY KEY, captured_at TEXT NOT NULL, app TEXT, window TEXT,
+                    url TEXT, document TEXT, focused INTEGER NOT NULL DEFAULT 1, device TEXT,
+                    text TEXT, text_source TEXT NOT NULL DEFAULT 'none', snapshot_path TEXT,
+                    content_hash TEXT NOT NULL DEFAULT '', simhash INTEGER NOT NULL DEFAULT 0,
+                    idle INTEGER NOT NULL DEFAULT 0, elements_json TEXT NOT NULL DEFAULT '[]'
+                );
+                CREATE TABLE ui_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
+                    clicks INTEGER NOT NULL DEFAULT 0, keys INTEGER NOT NULL DEFAULT 0,
+                    scroll INTEGER NOT NULL DEFAULT 0
+                );",
+            )
+            .unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        let at = Utc.with_ymd_and_hms(2026, 3, 1, 10, 0, 0).unwrap();
+        let mut f = frame(at, "Code", "migrated frame");
+        f.trigger = CaptureTrigger::WindowChange;
+        f.visual_hash = 42;
+        db.insert_frame(&f, &[]).unwrap();
+        let got = db.get_frame(&f.id).unwrap().unwrap();
+        assert_eq!(got.trigger, CaptureTrigger::WindowChange);
+        assert_eq!(got.visual_hash, 42);
     }
 
     #[test]

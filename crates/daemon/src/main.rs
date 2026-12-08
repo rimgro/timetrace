@@ -8,7 +8,7 @@ use tracing_subscriber::EnvFilter;
 
 use timetrace_core::config::{self, Config};
 use timetrace_core::journal::worker::run_day;
-use timetrace_core::model::{CaptureSample, Frame};
+use timetrace_core::model::{CaptureSample, CaptureTrigger, Frame};
 use timetrace_core::runtime::Engine;
 use timetrace_core::util;
 
@@ -179,19 +179,27 @@ async fn run(config: Config, capture: String, no_capture: bool) -> anyhow::Resul
         let _ = server_engine;
     });
 
+    // The focus watcher wakes the capture loop when the frontmost app or
+    // window changes, so a short switch is caught between timer ticks.
+    let focus_notify = std::sync::Arc::new(tokio::sync::Notify::new());
+
     // Capture loop
     let capture_task = if no_capture {
         None
     } else {
         let mut backend = timetrace_capture::build(&capture, &engine.config)?;
         let engine = engine.clone();
+        let notify = focus_notify.clone();
         Some(tokio::spawn(async move {
             let step = std::time::Duration::from_secs(engine.config.capture.interval_secs.max(5));
             let mut ticker = tokio::time::interval(step);
             ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
             let mut last_tick = std::time::Instant::now();
             loop {
-                ticker.tick().await;
+                let trigger = tokio::select! {
+                    _ = ticker.tick() => CaptureTrigger::Timer,
+                    _ = notify.notified() => CaptureTrigger::WindowChange,
+                };
                 let now = std::time::Instant::now();
                 // A tick far later than the interval means the machine slept. Record
                 // both ends so the day calendar can shade the absence.
@@ -206,7 +214,13 @@ async fn run(config: Config, capture: String, no_capture: bool) -> anyhow::Resul
                 if engine.is_paused() || !engine.config.capture.enabled {
                     continue;
                 }
-                match backend.capture().await {
+                #[cfg(target_os = "macos")]
+                if !engine.config.capture.record_while_locked
+                    && timetrace_capture::macos::screen_locked() == Some(true)
+                {
+                    continue;
+                }
+                match backend.capture(trigger).await {
                     Ok(Some(sample)) => match engine.ingest(sample) {
                         Ok(Some(_)) => {}
                         Ok(None) => {}
@@ -218,6 +232,74 @@ async fn run(config: Config, capture: String, no_capture: bool) -> anyhow::Resul
             }
         }))
     };
+
+    // Focus watcher: records app/window switches as events even when the frame
+    // behind them is deduplicated, and triggers an immediate capture.
+    #[cfg(target_os = "macos")]
+    let focus_task = if no_capture {
+        tokio::spawn(async {})
+    } else {
+        let engine = engine.clone();
+        let notify = focus_notify.clone();
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(std::time::Duration::from_millis(250));
+            ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+            let mut last_app: Option<String> = None;
+            let mut last_window_id = String::new();
+            // A window id that changed once is not trusted yet: dialogs and
+            // popovers come and go within a poll. It has to survive one more
+            // tick before it becomes a focus event.
+            let mut pending_window: Option<(String, String)> = None;
+            loop {
+                ticker.tick().await;
+                if engine.is_paused() || !engine.config.capture.enabled {
+                    continue;
+                }
+                if !engine.config.capture.record_while_locked
+                    && timetrace_capture::macos::screen_locked() == Some(true)
+                {
+                    continue;
+                }
+                let Some(front) = timetrace_capture::macos::frontmost() else {
+                    continue;
+                };
+                if engine.is_excluded_focus(&front.app, &front.window) {
+                    last_app = Some(front.app);
+                    continue;
+                }
+                if last_app.as_deref() != Some(front.app.as_str()) {
+                    engine.record_focus_event("app_switch", &front.app, &front.window);
+                    last_app = Some(front.app.clone());
+                    last_window_id = front.window_id.clone();
+                    pending_window = None;
+                    notify.notify_one();
+                    continue;
+                }
+                if front.window_id.is_empty() {
+                    continue;
+                }
+                if last_window_id.is_empty() {
+                    last_window_id = front.window_id.clone();
+                    continue;
+                }
+                if front.window_id == last_window_id {
+                    pending_window = None;
+                    continue;
+                }
+                match &pending_window {
+                    Some((id, _)) if id == &front.window_id => {
+                        engine.record_focus_event("window_focus", &front.app, &front.window);
+                        last_window_id = front.window_id.clone();
+                        pending_window = None;
+                        notify.notify_one();
+                    }
+                    _ => pending_window = Some((front.window_id.clone(), front.window.clone())),
+                }
+            }
+        })
+    };
+    #[cfg(not(target_os = "macos"))]
+    let focus_task = tokio::spawn(async {});
 
     // Journal loop
     let journal_engine = engine.clone();
@@ -308,6 +390,7 @@ async fn run(config: Config, capture: String, no_capture: bool) -> anyhow::Resul
     journal_task.abort();
     retention_task.abort();
     permission_task.abort();
+    focus_task.abort();
     lock_task.abort();
     server.abort();
     Ok(())
@@ -316,7 +399,7 @@ async fn run(config: Config, capture: String, no_capture: bool) -> anyhow::Resul
 async fn capture_once(config: Config, backend: String) -> anyhow::Result<()> {
     let engine = Engine::open(config)?;
     let mut backend = timetrace_capture::build(&backend, &engine.config)?;
-    match backend.capture().await? {
+    match backend.capture(CaptureTrigger::Startup).await? {
         Some(sample) => {
             println!(
                 "{}  app={:?} window={:?} text={} chars",
@@ -422,6 +505,8 @@ fn store_sample(engine: &Engine, sample: CaptureSample) -> Option<Frame> {
         content_hash: f.content_hash,
         simhash: f.simhash,
         idle: f.idle,
+        trigger: f.trigger,
+        visual_hash: f.visual_hash,
         elements: f.elements,
     };
     engine.db.insert_frame(&frame, &sample.events).ok()?;
