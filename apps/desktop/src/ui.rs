@@ -3,7 +3,7 @@
 use chrono::{Datelike, Timelike};
 use rune::color::hex;
 use rune::{
-    Color, Cursor, Cx, Drag, El, Icon, Phase, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon,
+    Align, Color, Cursor, Cx, Drag, El, Icon, Phase, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon,
     row, text, text_input,
 };
 
@@ -386,8 +386,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .grow(1.0)
         .h_full()
         .min_w(0.0)
-        .padding(18.0)
-        .gap(12.0)
+        .padding(24.0)
+        .gap(16.0)
         .child(topbar(s, cx, &p));
     if let Some(banner) = banner(s, &p) {
         main = main.child(banner);
@@ -584,6 +584,8 @@ fn topbar(s: &AppState, _cx: &mut Cx<AppState>, p: &Palette) -> El {
 
     let mut title_block = col()
         .gap(2.0)
+        .min_h(44.0)
+        .justify_center()
         .min_w(0.0)
         .child(text(title).font(HERO).color(p.text));
     if let Some(sub) = subtitle {
@@ -907,6 +909,7 @@ fn onboarding_panel(status: &api::Status, p: &Palette) -> Option<El> {
 }
 
 pub const HOUR_H: f32 = 110.0;
+const EMPTY_HOUR_H: f32 = 22.0;
 const DAY_START_MIN: f32 = 4.0 * 60.0;
 
 #[derive(Clone)]
@@ -967,14 +970,80 @@ fn event_periods(events: &[CaptureEvent]) -> Vec<EventPeriod> {
     out
 }
 
+/// Vertical positions for one day's calendar. An hour with nothing in it shrinks
+/// to a thin row, so long quiet stretches do not take up the screen.
+pub struct DayLayout {
+    tops: [f32; 25],
+    heights: [f32; 24],
+}
+
+impl DayLayout {
+    pub fn total(&self) -> f32 {
+        self.tops[24]
+    }
+
+    pub fn hour_top(&self, index: usize) -> f32 {
+        self.tops[index]
+    }
+
+    /// `minutes` counted from 04:00, the first row of the day.
+    pub fn y_at(&self, minutes: f32) -> f32 {
+        let m = minutes.clamp(0.0, 1440.0);
+        let i = ((m / 60.0) as usize).min(23);
+        self.tops[i] + (m - i as f32 * 60.0) / 60.0 * self.heights[i]
+    }
+}
+
+/// Spans short enough to be noise, such as a minute of gap, get no block.
+fn visible_spans(timeline: &api::Timeline) -> impl Iterator<Item = &Span> {
+    timeline
+        .spans
+        .iter()
+        .filter(|span| span.kind != "card" && minutes_between(&span.start, &span.end) >= 5)
+}
+
+pub fn day_layout(day: &Day, timeline: &api::Timeline, zoom: f32) -> DayLayout {
+    let z = zoom.clamp(0.6, 1.8);
+    let mut busy = [false; 24];
+    let mut mark = |from: f32, to: f32| {
+        for (hour, slot) in busy.iter_mut().enumerate() {
+            let lo = hour as f32 * 60.0;
+            if from < lo + 60.0 && to > lo {
+                *slot = true;
+            }
+        }
+    };
+    for period in event_periods(&timeline.events) {
+        mark(period.start, period.end.unwrap_or(period.start));
+    }
+    for span in visible_spans(timeline) {
+        let from = offset_minutes(&span.start);
+        mark(from, from + minutes_between(&span.start, &span.end) as f32);
+    }
+    for card in &day.cards {
+        let from = offset_minutes(&card.start);
+        mark(from, from + minutes_between(&card.start, &card.end) as f32);
+    }
+    for event in &timeline.events {
+        let at = offset_minutes(&event.at);
+        mark(at, at + 1.0);
+    }
+
+    let mut tops = [0.0f32; 25];
+    let mut heights = [0.0f32; 24];
+    for (i, height) in heights.iter_mut().enumerate() {
+        *height = if busy[i] { HOUR_H * z } else { EMPTY_HOUR_H * z };
+        tops[i + 1] = tops[i] + *height;
+    }
+    DayLayout { tops, heights }
+}
+
 fn activity_feed(s: &AppState, day: &Day, timeline: &api::Timeline, p: &Palette) -> El {
     let now = chrono::Local::now();
     let is_today = state::current_day().to_string() == day.day;
     let now_hour = now.hour() % 24;
-    let z = s.zoom.clamp(0.6, 1.8);
-    let hour_h = HOUR_H * z;
-    let px_per_min = hour_h / 60.0;
-    let total_h = 24.0 * hour_h;
+    let layout = day_layout(day, timeline, s.zoom);
+    let total_h = layout.total();
     let gutter = 46.0;
     let lane = 16.0;
     let card_left = gutter + lane + 8.0;
@@ -990,7 +1059,7 @@ fn activity_feed(s: &AppState, day: &Day, timeline: &api::Timeline, p: &Palette)
 
     for i in 0..24u32 {
         let hour = (i + 4) % 24;
-        let top = i as f32 * hour_h;
+        let top = layout.hour_top(i as usize);
         cal = cal.child(line(top, p));
         let is_now_hour = is_today && hour == now_hour;
         cal = cal.child(
@@ -1012,9 +1081,8 @@ fn activity_feed(s: &AppState, day: &Day, timeline: &api::Timeline, p: &Palette)
 
     // Recording / lock / sleep stretches sit behind the cards.
     for period in event_periods(&timeline.events) {
-        let top = period.start * px_per_min;
-        let end = period.end.unwrap_or(period.start);
-        let height = ((end - period.start) * px_per_min).max(1.0);
+        let top = layout.y_at(period.start);
+        let height = (layout.y_at(period.end.unwrap_or(period.start)) - top).max(1.0);
         let (color, _, _) = event_meta(&period.kind, p);
         cal = cal.child(
             el().pin(Some(card_left), Some(top), Some(10.0), None)
@@ -1030,14 +1098,11 @@ fn activity_feed(s: &AppState, day: &Day, timeline: &api::Timeline, p: &Palette)
         );
     }
 
-    for span in timeline.spans.iter().filter(|span| span.kind != "card") {
-        let top = offset_minutes(&span.start) * px_per_min;
-        let minutes = (minutes_between(&span.start, &span.end) as f32).max(1.0);
-        // A two-minute gap between cards is not its own calendar event.
-        if span.kind != "gap" && minutes < 5.0 {
-            continue;
-        }
-        let height = (minutes * px_per_min).max(4.0);
+    for span in visible_spans(timeline) {
+        let from = offset_minutes(&span.start);
+        let minutes = minutes_between(&span.start, &span.end) as f32;
+        let top = layout.y_at(from);
+        let height = (layout.y_at(from + minutes) - top).max(4.0);
         let color = if span.kind == "gap" {
             p.faint
         } else if span.idle {
@@ -1106,9 +1171,10 @@ fn activity_feed(s: &AppState, day: &Day, timeline: &api::Timeline, p: &Palette)
     }
 
     for card in &day.cards {
-        let top = offset_minutes(&card.start) * px_per_min;
-        let minutes = (minutes_between(&card.start, &card.end) as f32).max(1.0);
-        let height = (minutes * px_per_min - 1.0).max(5.0);
+        let from = offset_minutes(&card.start);
+        let top = layout.y_at(from);
+        let minutes = minutes_between(&card.start, &card.end) as f32;
+        let height = (layout.y_at(from + minutes) - top - 1.0).max(5.0);
         cal = cal.child(calendar_card(
             card,
             day,
@@ -1123,8 +1189,7 @@ fn activity_feed(s: &AppState, day: &Day, timeline: &api::Timeline, p: &Palette)
 
     // Event pins in the narrow rail between the clock and the cards.
     for event in &timeline.events {
-        let top = offset_minutes(&event.at);
-        let y = top * px_per_min;
+        let y = layout.y_at(offset_minutes(&event.at));
         let (color, glyph, label) = event_meta(&event.kind, p);
         cal = cal.child(
             el().key(format!("event-{}", event.at))
@@ -1145,7 +1210,7 @@ fn activity_feed(s: &AppState, day: &Day, timeline: &api::Timeline, p: &Palette)
     }
 
     if is_today && now_offset <= 1440.0 {
-        let y = now_offset * px_per_min;
+        let y = layout.y_at(now_offset);
         cal = cal.child(
             el().pin(Some(gutter), Some(y), Some(10.0), None)
                 .h(1.0)
@@ -1356,38 +1421,31 @@ fn statistics_panel(s: &AppState, day: &Day, p: &Palette) -> El {
     let mut has_recent = false;
     if let Some(frames) = snap.and_then(|x| x.frames.as_ref()) {
         for frame in frames.iter().take(4) {
-            has_recent = true;
-            let path = frame.snapshot_path.clone();
-            let fid = frame.id.clone();
-            let thumb = if let Some(path) = path.as_deref() {
-                if let Some(img) = s.images.get(path) {
-                    el().w(72.0)
-                        .h(45.0)
-                        .radius(R_SM)
-                        .clip_rounded(R_SM)
-                        .pixels_fit(img.pixels(), rune::SurfaceFit::Fill)
-                } else {
-                    el().w(72.0).h(45.0).radius(R_SM).fill(p.panel3)
-                }
-            } else {
-                el().w(72.0).h(45.0).radius(R_SM).fill(p.panel3)
+            let Some(path) = frame.snapshot_path.as_deref() else {
+                continue;
             };
-            recent = recent.child(thumb.border(1.0, p.line).on_press(move |s: &mut AppState| {
-                s.screen = Screen::Timeline;
-                s.selected_frame = Some(fid.clone());
-                s.begin(Action::Load);
-            }));
+            let Some(img) = s.images.get(path) else {
+                continue;
+            };
+            has_recent = true;
+            let fid = frame.id.clone();
+            recent = recent.child(
+                el().w(72.0)
+                    .h(45.0)
+                    .radius(R_SM)
+                    .clip_rounded(R_SM)
+                    .pixels_fit(img.pixels(), rune::SurfaceFit::Fill)
+                    .border(1.0, p.line)
+                    .on_press(move |s: &mut AppState| {
+                        s.screen = Screen::Timeline;
+                        s.selected_frame = Some(fid.clone());
+                        s.begin(Action::Load);
+                    }),
+            );
         }
     }
-    if !has_recent {
-        recent = recent.child(
-            text("Скриншоты появятся после первых кадров")
-                .font(SMALL)
-                .color(p.faint),
-        );
-    }
 
-    let body = col()
+    let mut body = col()
         .w_full()
         .gap(10.0)
         .child(
@@ -1451,8 +1509,9 @@ fn statistics_panel(s: &AppState, day: &Day, p: &Palette) -> El {
                 .border(1.0, p.line)
                 .child(text("По часам").font(LABEL).color(p.muted))
                 .child(hour_grid(day, p)),
-        )
-        .child(
+        );
+    if has_recent {
+        body = body.child(
             col()
                 .w_full()
                 .padding(14.0)
@@ -1462,8 +1521,9 @@ fn statistics_panel(s: &AppState, day: &Day, p: &Palette) -> El {
                 .border(1.0, p.line)
                 .child(text("Последние экраны").font(LABEL).color(p.muted))
                 .child(recent),
-        )
-        .child(recap_panel(s, day, p));
+        );
+    }
+    body = body.child(recap_panel(s, day, p));
 
     body.scroll(ScrollSpec {
         stick_bottom: false,
@@ -1623,16 +1683,18 @@ fn recap_panel(s: &AppState, day: &Day, p: &Palette) -> El {
             );
         }
         let lines = &recap.card_lines;
-        if !lines.day.is_empty() || !lines.focus.is_empty() {
+        let captions: Vec<&str> = [&lines.day, &lines.focus, &lines.distraction]
+            .into_iter()
+            .map(String::as_str)
+            .filter(|line| !line.trim().is_empty())
+            .collect();
+        if !captions.is_empty() {
             block = block.child(divider(p));
-            block = block.child(
-                row()
-                    .w_full()
-                    .gap(8.0)
-                    .child(caption_line(&lines.day, p))
-                    .child(caption_line(&lines.focus, p))
-                    .child(caption_line(&lines.distraction, p)),
-            );
+            let mut list = col().w_full().gap(4.0);
+            for line in captions {
+                list = list.child(caption_line(line, p));
+            }
+            block = block.child(list);
         }
     } else {
         block = block.child(
@@ -1652,16 +1714,7 @@ fn recap_panel(s: &AppState, day: &Day, p: &Palette) -> El {
 }
 
 fn caption_line(value: &str, p: &Palette) -> El {
-    text(if value.trim().is_empty() {
-        "—"
-    } else {
-        value
-    })
-    .font(SMALL)
-    .color(p.faint)
-    .wrap()
-    .grow(1.0)
-    .max_w(110.0)
+    text(value).font(SMALL).color(p.faint).wrap().w_full()
 }
 
 fn section(title: &str) -> El {
@@ -1981,6 +2034,18 @@ fn inspector(s: &AppState, p: &Palette) -> El {
         )
         .child(title_field)
         .child(
+            text(
+                card.apps
+                    .primary
+                    .clone()
+                    .unwrap_or_else(|| "неизвестное приложение".into()),
+            )
+            .font(SMALL)
+            .color(p.faint)
+            .truncate()
+            .w_full(),
+        )
+        .child(
             row()
                 .w_full()
                 .justify_between()
@@ -2092,34 +2157,31 @@ fn inspector(s: &AppState, p: &Palette) -> El {
         }
     }
 
-    content = content.child(
-        row()
-            .w_full()
-            .justify_between()
-            .center_y()
-            .child(section("Скриншоты"))
-            .child(
-                text("Перегенерировать")
-                    .font(SMALL)
-                    .px(8.0)
-                    .py(4.0)
-                    .radius(R_SM)
-                    .color(if card.user_locked { p.faint } else { p.accent })
-                    .fill(p.panel2)
-                    .disabled(card.user_locked)
-                    .on_press({
-                        let id = card.id.clone();
-                        let locked = card.user_locked;
-                        move |s: &mut AppState| {
-                            if !locked {
-                                s.begin(Action::RegenerateCard(id.clone()))
-                            }
-                        }
-                    }),
-            ),
-    );
+    let regen = text("Перегенерировать")
+        .font(SMALL)
+        .px(8.0)
+        .py(5.0)
+        .radius(R_SM)
+        .color(if card.user_locked { p.faint } else { p.accent })
+        .fill(p.panel2)
+        .disabled(card.user_locked)
+        .on_press({
+            let id = card.id.clone();
+            let locked = card.user_locked;
+            move |s: &mut AppState| {
+                if !locked {
+                    s.begin(Action::RegenerateCard(id.clone()))
+                }
+            }
+        });
 
-    if let Some(frames) = s.snapshot.as_ref().and_then(|x| x.evidence.as_ref()) {
+    if let Some(frames) = s
+        .snapshot
+        .as_ref()
+        .and_then(|x| x.evidence.as_ref())
+        .filter(|frames| !frames.is_empty())
+    {
+        content = content.child(section("Скриншоты"));
         let mut thumbs = row().w_full().gap(8.0);
         for frame in frames.iter().take(5) {
             let path = frame.snapshot_path.clone();
@@ -2150,8 +2212,6 @@ fn inspector(s: &AppState, p: &Palette) -> El {
             );
         }
         content = content.child(thumbs);
-    } else {
-        content = content.child(text("Загружаю кадры…").font(SMALL).color(p.faint));
     }
 
     if let Some(frame) = s.selected_frame.as_deref().and_then(|id| s.frame(id)) {
@@ -2189,17 +2249,7 @@ fn inspector(s: &AppState, p: &Palette) -> El {
         }
     }
 
-    content = content.child(
-        text(
-            card.apps
-                .primary
-                .clone()
-                .unwrap_or_else(|| "неизвестное приложение".into()),
-        )
-        .font(SMALL)
-        .color(p.faint)
-        .w_full(),
-    );
+    content = content.child(row().w_full().justify_end().center_y().child(regen));
 
     content
         .scroll(ScrollSpec {
@@ -2333,7 +2383,7 @@ fn week_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
             .child(
                 row()
                     .w_full()
-                    .items_start()
+                    .items_stretch()
                     .gap(10.0)
                     .child(heat)
                     .child(days),
@@ -2439,7 +2489,7 @@ fn heatmap(dash: &api::Dashboard, p: &Palette) -> El {
         .max()
         .unwrap_or(1)
         .max(1);
-    let mut grid = col().w_full().gap(3.0);
+    let mut grid = col().w_full().gap(6.0);
     grid = grid.child(
         row()
             .w_full()
@@ -2470,7 +2520,7 @@ fn heatmap(dash: &api::Dashboard, p: &Palette) -> El {
             let ratio = *value as f32 / max as f32;
             r = r.child(
                 el().grow(1.0)
-                    .h(14.0)
+                    .h(24.0)
                     .radius(2.5)
                     .fill(if *value == 0 {
                         p.panel2
@@ -2556,6 +2606,7 @@ fn timeline_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
         .label("Поиск по тексту экрана")
         .grow(1.0)
         .h(36.0)
+        .align_y(Align::Center)
         .px(10.0)
         .radius(R_MD)
         .fill(p.panel)
@@ -2671,6 +2722,7 @@ fn timeline_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
         .grow(1.0)
         .min_h(0.0)
         .gap(12.0)
+        .items_start()
         .child(left)
         .child(frame_detail(s, &p))
 }
@@ -2756,14 +2808,19 @@ fn frame_detail(s: &AppState, p: &Palette) -> El {
     let Some(frame) = s.selected_frame.as_deref().and_then(|id| s.frame(id)) else {
         return col()
             .w(396.0)
-            .h_full()
-            .padding(20.0)
-            .gap(10.0)
+            .padding(18.0)
+            .gap(6.0)
             .radius(R_LG)
             .fill(p.panel)
             .border(1.0, p.line)
-            .center()
-            .child(text("Выберите кадр").font(SMALL).color(p.faint));
+            .child(text("Выберите кадр").font(H3).color(p.text))
+            .child(
+                text("Скриншот и текст выбранного кадра появятся здесь.")
+                    .font(SMALL)
+                    .color(p.faint)
+                    .wrap()
+                    .w_full(),
+            );
     };
     let mut info = col()
         .w(396.0)
@@ -2880,7 +2937,7 @@ fn focus_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
     let (rcolor, rlabel) = relation_style(relation, &p);
     let confidence = focus.map(|f| f.confidence).unwrap_or(0.0);
 
-    let left = if let Some(intent) = &active {
+    let goal = if let Some(intent) = &active {
         let mut card = col()
             .w(360.0)
             .padding(18.0)
@@ -2911,12 +2968,13 @@ fn focus_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
             ),
         )
     } else {
-        let field = text_input(&s.intention, TextStyle::new(16.0, 550.0))
+        let field = text_input(&s.intention, TextStyle::new(15.0, 500.0))
             .key("intention-title")
             .single_line()
             .label("Цель фокуса")
             .w_full()
             .h(46.0)
+            .align_y(Align::Center)
             .px(11.0)
             .radius(R_MD)
             .fill(p.panel2)
@@ -2930,6 +2988,7 @@ fn focus_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
             .label("Проект")
             .w_full()
             .h(36.0)
+            .align_y(Align::Center)
             .px(11.0)
             .radius(R_MD)
             .fill(p.panel)
@@ -3021,45 +3080,56 @@ fn focus_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
             .child(divider(&p));
     }
 
+    let mut left = col().w(360.0).gap(12.0).child(goal);
     if let Some(current) = focus.and_then(|f| f.current.as_ref()) {
         let color = category_color(Some(&snap.day), current.display_category(), &p);
-        status = status.child(overline("Сейчас на экране", &p)).child(
-            row()
+        left = left.child(
+            col()
                 .w_full()
-                .px(12.0)
-                .py(10.0)
+                .padding(16.0)
                 .gap(10.0)
-                .radius(R_MD)
-                .fill(p.panel2)
-                .child(el().w(3.0).h_full().min_h(34.0).radius(2.0).fill(color))
+                .radius(R_LG)
+                .fill(p.panel)
+                .border(1.0, p.line)
+                .child(overline("Сейчас на экране", &p))
                 .child(
-                    col()
-                        .grow(1.0)
-                        .gap(4.0)
+                    row()
+                        .w_full()
+                        .px(12.0)
+                        .py(10.0)
+                        .gap(10.0)
+                        .radius(R_MD)
+                        .fill(p.panel2)
+                        .child(el().w(3.0).h_full().min_h(34.0).radius(2.0).fill(color))
                         .child(
-                            text(current.display_title())
-                                .font(TextStyle::new(14.0, 600.0))
-                                .color(p.text)
-                                .truncate(),
-                        )
-                        .child(
-                            text(current.summary.clone())
-                                .font(SMALL)
-                                .color(p.muted)
-                                .truncate(),
-                        )
-                        .child(
-                            row()
-                                .gap(8.0)
-                                .child(chip(
-                                    category_name(Some(&snap.day), current.display_category()),
-                                    color,
-                                    &p,
-                                ))
+                            col()
+                                .grow(1.0)
+                                .gap(4.0)
                                 .child(
-                                    text(format!("{} мин", current.active_minutes))
-                                        .font(NUM)
-                                        .color(p.faint),
+                                    text(current.display_title())
+                                        .font(TextStyle::new(14.0, 600.0))
+                                        .color(p.text)
+                                        .truncate(),
+                                )
+                                .child(
+                                    text(current.summary.clone())
+                                        .font(SMALL)
+                                        .color(p.muted)
+                                        .truncate(),
+                                )
+                                .child(
+                                    row()
+                                        .gap(8.0)
+                                        .child(chip(
+                                            category_name(Some(&snap.day), current.display_category()),
+                                            color,
+                                            &p,
+                                        ))
+                                        .child(
+                                            text(format!("{} мин", current.active_minutes))
+                                                .font(NUM)
+                                                .color(p.faint),
+                                        ),
                                 ),
                         ),
                 ),
@@ -3254,14 +3324,19 @@ fn meetings_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
     } else {
         col()
             .w(396.0)
-            .h_full()
-            .padding(20.0)
-            .gap(10.0)
+            .padding(18.0)
+            .gap(6.0)
             .radius(R_LG)
             .fill(p.panel)
             .border(1.0, p.line)
-            .center()
-            .child(text("Выберите встречу").font(H3).color(p.muted))
+            .child(text("Выберите встречу").font(H3).color(p.text))
+            .child(
+                text("Заметка и итоги появятся здесь, когда откроете встречу из списка.")
+                    .font(SMALL)
+                    .color(p.faint)
+                    .wrap()
+                    .w_full(),
+            )
     };
 
     row()
@@ -3269,6 +3344,7 @@ fn meetings_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
         .grow(1.0)
         .min_h(0.0)
         .gap(12.0)
+        .items_start()
         .child(
             col()
                 .grow(1.0)
@@ -3444,6 +3520,7 @@ fn settings_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
         .label("Модель дневника")
         .w_full()
         .h(36.0)
+        .align_y(Align::Center)
         .px(10.0)
         .radius(R_MD)
         .fill(p.panel2)
@@ -3457,6 +3534,7 @@ fn settings_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
         .label("Провайдер")
         .w_full()
         .h(36.0)
+        .align_y(Align::Center)
         .px(10.0)
         .radius(R_MD)
         .fill(p.panel2)
@@ -3529,6 +3607,7 @@ fn settings_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
                         .label("Исключённое приложение")
                         .grow(1.0)
                         .h(32.0)
+                        .align_y(Align::Center)
                         .px(8.0)
                         .radius(R_SM)
                         .fill(p.panel2)
@@ -3634,13 +3713,15 @@ fn settings_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
         );
 
     let left = col()
-        .w_frac(0.5)
+        .grow(1.0)
+        .min_w(0.0)
         .gap(10.0)
         .child(permission_card)
         .child(capture_card)
         .child(privacy_card);
     let right = col()
-        .w_frac(0.5)
+        .grow(1.0)
+        .min_w(0.0)
         .gap(10.0)
         .child(model_card)
         .child(retention_card)

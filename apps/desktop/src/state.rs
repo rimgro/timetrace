@@ -482,7 +482,10 @@ impl AppState {
                 }
             }
             let offset = (target - 4.0 * 60.0 - 45.0).max(0.0);
-            let y = offset * (crate::ui::HOUR_H * self.zoom / 60.0);
+            let y = match &self.snapshot {
+                Some(snap) => crate::ui::day_layout(&snap.day, &snap.timeline, self.zoom).y_at(offset),
+                None => offset * (crate::ui::HOUR_H * self.zoom / 60.0),
+            };
             tx.scroll_to_instant("day-feed", 0.0, y);
             changed = true;
         }
