@@ -46,7 +46,10 @@ impl LlmRequest {
             schema: Some(schema),
             schema_name: "journal_cards".into(),
             temperature: 0.2,
-            max_tokens: 4096,
+            // Reasoning tokens count against the output budget on reasoning
+            // models. 4096 was enough for the JSON but not always for the
+            // reasoning that precedes it, which produced empty answers.
+            max_tokens: 8192,
             timeout_secs: 120,
         }
     }
@@ -67,7 +70,7 @@ impl LlmRequest {
             schema: None,
             schema_name: "activity_text".into(),
             temperature: 0.3,
-            max_tokens: 1024,
+            max_tokens: 2048,
             timeout_secs: 90,
         }
     }

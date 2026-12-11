@@ -12,13 +12,15 @@ No original code or assets are used.
 
 ## Status
 
-Working end to end, with a real macOS capture path and a native desktop client.
+Working end to end, with real macOS and Windows capture paths and a native
+desktop client.
 
-- **Capture** — screen, active window, browser URL, and Accessibility text via the
-  macOS AX API; OCR is a fallback when AX returns nothing. Focus changes trigger an
-  immediate capture and are recorded as events; a perceptual pixel hash notices video
-  and canvas updates the text fingerprint misses. Capture pauses while the screen is
-  locked. Frames are de-duplicated, content-addressed and searchable.
+- **Capture** — screen, active window, browser URL, and accessibility text via the
+  macOS AX API or Windows UI Automation; OCR is a fallback when the tree returns
+  nothing. Focus changes trigger an immediate capture and are recorded as events; a
+  perceptual pixel hash notices video and canvas updates the text fingerprint
+  misses. Capture pauses while the screen is locked. Frames are de-duplicated,
+  content-addressed and searchable.
 - **Journal** — 15-minute windows, evidence packs, schema-constrained LLM calls,
   a geometry validator with a repair loop, a second text pass, provisional cards
   and a day recap.
@@ -32,6 +34,10 @@ Working end to end, with a real macOS capture path and a native desktop client.
 - **Meetings** — calls detected from Zoom/Meet/Teams/FaceTime/Webex windows, with
   notes. Audio capture is intentionally not part of this build.
 - **Settings** — permissions, capture, model, privacy filters, retention, categories.
+- **Updates** — GitHub Releases checks, checksum-verified download and in-place
+  install, with release tags, PR labels and a one-command version bump.
+- **Tray** — notification area on Windows and menu bar on macOS: close hides the
+  window and recording keeps running; the icon reopens it, ticks, updates or quits.
 - **API** — every screen goes through the local HTTP API, so a web or Android reader
   can reuse it.
 
@@ -81,10 +87,11 @@ the parts that make the daily loop useful; it deliberately leaves audio out.
 crates/core       engine: config, DB, evidence, journal, LLM, API
 crates/capture    CaptureBackend: mock + macOS
 crates/daemon     `timetrace` binary: capture loop, worker, API
+crates/updater    GitHub Releases checks, checksums and in-place install
 apps/desktop      native client on Rune (anomalyco/rune)
 prompts/ …        versioned prompt code (inside crates/core/prompts)
-scripts/          local install + autoupdate for the macOS bundle
-docs/             architecture and API contract
+scripts/          local install, autoupdate and release versioning
+docs/             architecture, API contract and releasing
 ```
 
 ## Quick start (no model key, no screen permissions)
@@ -142,7 +149,11 @@ from macOS, so Timetrace refuses to store that frame and shows the permission
 banner instead. `timetrace doctor` reports both permissions.
 
 A real capture on a live desktop stores the AX text, the window title and a
-content-addressed PNG in one row:
+content-addressed snapshot in one row. Screenshots are downscaled (1600 px wide
+by default) and encoded as lossy WebP at quality 80, which turns a multi-megabyte
+Retina PNG into a ~60–120 KB file; `capture.snapshotFormat` can be set to `jpeg`
+or lossless `png` instead. A screen that only moved by a cursor blink reuses the
+previous snapshot instead of writing a near-duplicate:
 
 ```sh
 timetrace capture --backend macos
@@ -152,7 +163,7 @@ timetrace doctor
 ## macOS app
 
 A universal `.app` (Apple Silicon + Intel) with the engine bundled is published
-from the `macOS app` workflow (`.github/workflows/macos-app.yml`) to a GitHub
+from the **Release** workflow (`.github/workflows/release.yml`) to a GitHub
 release. Unpack the zip, right-click → Open the first time (the build is ad-hoc
 signed, not notarized), starts the engine with real macOS capture, and opens
 the day view. New installs show an onboarding panel until Screen Recording and
@@ -210,6 +221,67 @@ instead of on every tick. Set `TIMETRACE_REPO` or `TIMETRACE_APP_DIR` to point
 the updater at another checkout or install location; `--no-updater` skips the
 agent for an installation that should stay put.
 
+## Updates from GitHub Releases
+
+Installed builds update themselves. The client asks GitHub for the newest
+release on start and every six hours, and on demand from Settings →
+**Обновления** or the tray menu. A newer release appears as a chip in the
+toolbar; **Установить** downloads the platform archive, verifies it against the
+release's `SHA256SUMS.txt`, and hands it to a detached helper that replaces the
+bundle after the app quits, then reopens it. The macOS bundle keeps its
+identifier-based signature, so Accessibility and Screen Recording grants
+survive the update.
+
+Releases are cut by merging a pull request labelled `release:patch`,
+`release:minor` or `release:major`, by running the **Release** workflow by hand,
+or by pushing a `v*` tag. See [docs/releasing.md](docs/releasing.md) for the
+labels, the asset contract and `scripts/release.py`.
+
+Private repositories need `TIMETRACE_UPDATE_TOKEN` (or a token in
+`GITHUB_TOKEN`) because the anonymous API cannot read them; a public repository
+needs no configuration.
+
+## Tray and menu bar
+
+The client keeps a notification-area icon on Windows and an `NSStatusItem` in
+the macOS menu bar. Closing the window hides it instead of ending the app, so
+capture keeps running; the tray menu can reopen it, run a journal tick, check for
+updates, open Settings or quit. Settings → **Окно и трей** can turn that
+behaviour off, and on macOS can hide the Dock icon while the window is in the
+menu bar. The same preferences live in `desktop.json` in the data directory.
+
+## Windows capture and app
+
+The Windows backend uses `xcap` for the screen, UI Automation for the focused
+window's text and the browser address bar, and `active-win-pos-rs` for the
+foreground window; `tesseract.exe` is used only as an OCR fallback when UIA
+returns nothing. Capture is per-monitor DPI aware, picks the display under the
+active window, and stores the same WebP snapshots as the macOS build.
+
+Cross-build the release folder from WSL or Linux with the MSVC target (no Visual
+Studio needed):
+
+```sh
+scripts/build-windows.sh         # -> dist/windows/
+```
+
+Install it for the current user, with a Start Menu shortcut:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File dist/windows/install.ps1
+```
+
+The installer copies `Timetrace.exe` (launcher), `timetrace-engine.exe` and
+`timetrace-desktop.exe` into `%LOCALAPPDATA%\Programs\Timetrace`. Data,
+screenshots and config live in `%LOCALAPPDATA%\Timetrace`, logs in its `logs`
+subfolder. The first launch starts the engine with the `windows` backend and
+opens the day view; the default model is the offline `mock`, so the app works
+before an API key is configured.
+
+The Release workflow publishes the same folder as
+`Timetrace-Windows-x86_64.zip`; unpack it anywhere, run `install.ps1` once, and
+later updates are applied in place by the app.
+
 ## Privacy
 
 - Everything stays in `~/.timetrace`: SQLite, snapshots, config.
@@ -224,6 +296,30 @@ agent for an installation that should stay put.
 cargo test --workspace
 cargo run -p timetrace-daemon -- doctor
 ```
+
+### Scenario replay
+
+`fixtures/scenarios/` contains hand-written days with mock app activity and
+screenshots. Replay one through the real pipeline — evidence, LLM, validator and
+repair loop — without recording a screen:
+
+```sh
+python3 scripts/render-scenario.py fixtures/scenarios/office-day.json \
+    --out /tmp/timetrace-lab/office-day.json --screens /tmp/timetrace-lab/screens
+
+OPENCODE_GO_API_KEY=... cargo run -p timetrace-daemon -- \
+    --data-dir /tmp/timetrace-lab/run \
+    scenario /tmp/timetrace-lab/office-day.json --fresh \
+    --llm genai --model opencode_go::deepseek-v4.1-flash \
+    --window-minutes 30 --no-text-pass \
+    --out /tmp/timetrace-lab/report.json
+```
+
+`--window-minutes 15` reproduces the product default; use `--llm mock` for an
+offline run. `scripts/evaluate-scenario.py` compares the report with the
+hand-written intents, and `scripts/export-snapshot.py` turns a running API into
+a desktop fixture for headless screenshots. See
+[`fixtures/scenarios/README.md`](fixtures/scenarios/README.md).
 
 The engine is intentionally UI-free: if a feature needs to be visible on both
 macOS and Android, it belongs in the HTTP API, not in the desktop app.

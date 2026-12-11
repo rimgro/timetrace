@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/capture", "crates/daemon", "crates/launcher"]
+members = ["crates/core", "crates/capture", "crates/daemon", "crates/launcher", "crates/updater"]
 # The desktop UI is its own workspace: it pins a Rune `dev` revision and its
 # `[patch.crates-io]` block would otherwise slow down every core `cargo test`.
 exclude = ["apps/desktop"]
@@ -23,9 +23,12 @@ chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive", "env"] }
 genai = "0.7"
 rusqlite = { version = "0.43", features = ["bundled"] }
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 tempfile = "3"
+ureq = { version = "3", features = ["json"] }
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 tower-http = { version = "0.7", features = ["cors", "trace", "fs"] }

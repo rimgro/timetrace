@@ -6,10 +6,15 @@
 //! runnable offline and powers the demo data.
 
 pub mod demo;
+pub mod encode;
 pub mod mock;
+pub mod scenario;
 
 #[cfg(target_os = "macos")]
 pub mod macos;
+
+#[cfg(target_os = "windows")]
+pub mod windows;
 
 use async_trait::async_trait;
 
@@ -26,13 +31,24 @@ pub trait CaptureBackend: Send {
     async fn capture(&mut self, trigger: CaptureTrigger) -> Result<Option<CaptureSample>>;
 }
 
-/// Builds the backend named by the config (`macos`, `mock`).
+/// One-time per-process setup before any capture API is touched. On Windows
+/// this opts into per-monitor DPI awareness; the other platforms need nothing.
+pub fn init_process() {
+    #[cfg(target_os = "windows")]
+    windows::init_process();
+}
+
+/// Builds the backend named by the config (`macos`, `windows`, `mock`).
 pub fn build(name: &str, config: &timetrace_core::Config) -> Result<Box<dyn CaptureBackend>> {
     let _ = config;
     match name {
         "mock" => Ok(Box::new(mock::MockBackend::new())),
         #[cfg(target_os = "macos")]
         "macos" | "real" => Ok(Box::new(macos::MacBackend::new(config.capture.clone()))),
+        #[cfg(target_os = "windows")]
+        "windows" | "real" => Ok(Box::new(windows::WindowsBackend::new(
+            config.capture.clone(),
+        ))),
         other => Err(timetrace_core::CoreError::Capture(format!(
             "capture backend '{other}' is not available on this build; use 'mock'"
         ))),

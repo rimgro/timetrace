@@ -5,7 +5,6 @@
 //! elements and privacy-respecting text without pixels. OCR only runs when AX
 //! returns nothing useful (games, canvas apps, remote desktops).
 
-use std::io::Cursor;
 use std::process::Command;
 
 use accessibility::{AXAttribute, AXUIElement};
@@ -69,9 +68,25 @@ pub struct MacBackend {
     last_at: Option<DateTime<Utc>>,
     last_emit_at: Option<DateTime<Utc>>,
     last_hash: String,
-    last_visual: u64,
+    /// Perceptual hash of the previous capture, for change detection.
+    last_visual_hash: u64,
     have_visual: bool,
+    /// Perceptual hash of the last image that actually reached the store.
+    /// Comparing against this (not the previous capture) lets slow visual drift
+    /// accumulate instead of reusing one stale screenshot forever.
+    last_stored_visual: Option<Visual>,
 }
+
+struct Visual {
+    hash: u64,
+    app: Option<String>,
+    window: Option<String>,
+}
+
+/// How many bits of the 9×8 difference hash may change before we consider the
+/// screen different. Cursor blinks and clock digits stay below it; a new page,
+/// dialog or app theme goes above it.
+const VISUAL_DEDUPE_DISTANCE: u32 = 3;
 
 impl MacBackend {
     pub fn new(config: CaptureConfig) -> Self {
@@ -80,8 +95,9 @@ impl MacBackend {
             last_at: None,
             last_emit_at: None,
             last_hash: String::new(),
-            last_visual: 0,
+            last_visual_hash: 0,
             have_visual: false,
+            last_stored_visual: None,
         }
     }
 }
@@ -340,14 +356,10 @@ impl CaptureBackend for MacBackend {
         };
 
         let image = capture_screen(active_bounds)?;
-        let visual = visual_hash(&image);
-        let mut png = Vec::new();
-        image
-            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
-            .map_err(|e| CoreError::Capture(format!("png encode: {e}")))?;
+        let visual = crate::encode::visual_hash(&image);
 
         if source == TextSource::None && self.config.allow_ocr {
-            if let Some(ocr_text) = ocr(&png, &self.config.ocr_languages) {
+            if let Some(ocr_text) = ocr(&image, &self.config.ocr_languages) {
                 text = Some(ocr_text.clone());
                 source = TextSource::Ocr;
                 for line in ocr_text.lines().take(40) {
@@ -388,8 +400,9 @@ impl CaptureBackend for MacBackend {
             text: text.map(|t| util::clip(&t, self.config.max_text_chars)),
             text_source: source,
             elements,
-            snapshot_png: Some(png),
+            snapshot_png: None,
             snapshot_path: None,
+            snapshot_reuse: false,
             content_hash: String::new(),
             simhash: 0,
             idle: false,
@@ -400,11 +413,11 @@ impl CaptureBackend for MacBackend {
 
         let content_changed = frame.content_hash != self.last_hash;
         let visual_changed = self.have_visual
-            && util::hamming(frame.visual_hash, self.last_visual)
+            && util::hamming(frame.visual_hash, self.last_visual_hash)
                 > self.config.visual_change_threshold;
         let unchanged = !content_changed && !visual_changed;
         self.last_hash = frame.content_hash.clone();
-        self.last_visual = frame.visual_hash;
+        self.last_visual_hash = frame.visual_hash;
         self.have_visual = true;
         self.last_at = Some(now);
 
@@ -417,6 +430,28 @@ impl CaptureBackend for MacBackend {
         if unchanged && !idle_due {
             return Ok(None);
         }
+
+        // Compression happens after OCR, which wants the native pixels, and only
+        // for frames that will actually be emitted. A screen that looks like the
+        // last stored one reuses its path: no new file, no encode.
+        if self.config.keep_snapshots {
+            let reuse = self.last_stored_visual.as_ref().is_some_and(|last| {
+                last.app == frame.app
+                    && last.window == frame.window
+                    && util::hamming(last.hash, visual) <= VISUAL_DEDUPE_DISTANCE
+            });
+            if reuse {
+                frame.snapshot_reuse = true;
+            } else {
+                frame.snapshot_png = Some(crate::encode::encode(image, &self.config)?);
+                self.last_stored_visual = Some(Visual {
+                    hash: visual,
+                    app: frame.app.clone(),
+                    window: frame.window.clone(),
+                });
+            }
+        }
+
         frame.idle = unchanged;
         frame.trigger = if unchanged {
             CaptureTrigger::Idle
@@ -633,24 +668,6 @@ fn attr_string(element: &AXUIElement, name: &str) -> Option<String> {
     }
 }
 
-/// 64-bit difference hash of the screenshot. Downscaled to 9x8 grayscale, so
-/// the menu-bar clock and the cursor stay below the threshold while video,
-/// canvas apps and animations move it.
-fn visual_hash(image: &image::DynamicImage) -> u64 {
-    let small = image
-        .resize_exact(9, 8, image::imageops::FilterType::Triangle)
-        .to_luma8();
-    let mut hash = 0u64;
-    for y in 0..8 {
-        for x in 0..8 {
-            let left = small.get_pixel(x, y)[0];
-            let right = small.get_pixel(x + 1, y)[0];
-            hash = (hash << 1) | (left > right) as u64;
-        }
-    }
-    hash
-}
-
 fn capture_screen(active_bounds: Option<(f64, f64, f64, f64)>) -> Result<image::DynamicImage> {
     let monitors =
         xcap::Monitor::all().map_err(|e| CoreError::Capture(format!("monitors: {e}")))?;
@@ -685,11 +702,17 @@ fn capture_screen(active_bounds: Option<(f64, f64, f64, f64)>) -> Result<image::
 }
 
 /// Runs `tesseract` if present. Absent OCR is not an error: the frame still
-/// carries app/window metadata and AX text when available.
-fn ocr(png: &[u8], languages: &[String]) -> Option<String> {
+/// carries app/window metadata and AX text when available. Tesseract wants a
+/// file, so the native-resolution frame is written as a temporary PNG.
+fn ocr(image: &image::DynamicImage, languages: &[String]) -> Option<String> {
     let path =
         std::env::temp_dir().join(format!("timetrace-{}.png", Utc::now().timestamp_millis()));
-    std::fs::write(&path, png).ok()?;
+    image
+        .write_to(
+            &mut std::fs::File::create(&path).ok()?,
+            image::ImageFormat::Png,
+        )
+        .ok()?;
     let langs = if languages.is_empty() {
         "eng".to_string()
     } else {
@@ -779,7 +802,13 @@ mod tests {
             *p = image::Rgba([v, v, v, 255]);
         }
         let split = image::DynamicImage::ImageRgba8(split);
-        assert_eq!(visual_hash(&flat), visual_hash(&flat.clone()));
-        assert_ne!(visual_hash(&flat), visual_hash(&split));
+        assert_eq!(
+            crate::encode::visual_hash(&flat),
+            crate::encode::visual_hash(&flat.clone())
+        );
+        assert_ne!(
+            crate::encode::visual_hash(&flat),
+            crate::encode::visual_hash(&split)
+        );
     }
 }

@@ -99,7 +99,7 @@ pub fn recap_request(
     let user = json!({"day": day.to_string(), "cards": cards}).to_string();
     let mut req = LlmRequest::recap(RECAP_SYSTEM.to_string(), user, schema::recap_schema());
     req.temperature = config.llm.temperature;
-    req.max_tokens = 1200;
+    req.max_tokens = 2048;
     req.timeout_secs = config.journal.request_timeout_secs;
     req
 }

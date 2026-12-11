@@ -1,0 +1,589 @@
+{
+  "name": "office-day",
+  "description": "Semi-fabricated workday: coding, standup, UI, research, admin, design review, distractions, idle and personal time",
+  "utcOffsetMinutes": 180,
+  "day": "2026-12-03",
+  "segments": [
+    {
+      "start": "09:00",
+      "end": "10:30",
+      "intent": "journal worker: validation and repair loop",
+      "category": "work",
+      "intervalMinutes": 3,
+      "screens": [
+        {
+          "app": "Code",
+          "window": "timetrace-core — journal/worker.rs",
+          "lines": [
+            "fn process_window(&self, start: DateTime<Utc>, end: DateTime<Utc>)",
+            "let pack = evidence::build(start, end, &frames, &categories);",
+            "let issues = validate::validate(&cards, &pack, &categories);",
+            "if issues.is_empty() { generated = Some(cards); break; }",
+            "// repair prompt: previous JSON + issues",
+            "cargo test -p timetrace-core journal"
+          ]
+        },
+        {
+          "app": "Terminal",
+          "window": "timetrace — cargo test",
+          "lines": [
+            "$ cargo test -p timetrace-core journal",
+            "running 9 tests",
+            "test journal::worker::tests::window_becomes_cards_and_is_idempotent ... FAILED",
+            "assertion failed: issues.is_empty()",
+            "left: [\"gap: 3 observation(s) between 10:04 .. 10:11 are not covered\"]",
+            "test result: FAILED. 8 passed; 1 failed"
+          ]
+        },
+        {
+          "app": "GitHub",
+          "window": "PR #41 — Fix window coverage and repair loop",
+          "url": "https://github.com/rimgro/timetrace/pull/41",
+          "lines": [
+            "rimgro wants to merge 6 commits into main",
+            "journal: cover every observed interval before saving cards",
+            "review: the repair prompt repeats the whole evidence pack",
+            "review: add a test for a card crossing a real gap",
+            "Checks: cargo test (ubuntu-latest) — failing"
+          ]
+        },
+        {
+          "app": "Code",
+          "window": "timetrace-core — journal/validate.rs",
+          "lines": [
+            "for (obs_start, obs_end) in pack.observed_intervals() {",
+            "    let covered = spans.iter().any(|(s, e)| frame.at >= *s);",
+            "    if missing > 0 { issues.push(Issue::new(\"gap\", ...)); }",
+            "// TODO: tolerate 2 minutes of sampling jitter",
+            "fn active_minutes(pack: &EvidencePack, start, end) -> u32"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "10:30",
+      "end": "10:45",
+      "intent": "daily standup",
+      "category": "work",
+      "intervalMinutes": 3,
+      "screens": [
+        {
+          "app": "Zoom",
+          "window": "Daily standup — Timetrace",
+          "lines": [
+            "Participants: Алиса, Борис, Вера, Тимур",
+            "Алиса: вчера закрыла week view, сегодня беру инспектор карточек",
+            "Борис: валидатор падает на окнах, где кадры идут с джиттером",
+            "Вера: после обеда покажу новый макет таймлайна",
+            "Тимур: релиз macOS-бандла планируем на пятницу"
+          ]
+        },
+        {
+          "app": "Slack",
+          "window": "#backend — standup notes",
+          "lines": [
+            "Алиса: standup 10:30, коротко по задачам",
+            "Борис: fix coverage/repair, PR #41",
+            "Вера: day timeline, compact mode",
+            "Тимур: release checklist и подпись приложения"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "10:45",
+      "end": "11:06",
+      "intent": "day view UI: timeline and inspector",
+      "category": "work",
+      "intervalMinutes": 3,
+      "screens": [
+        {
+          "app": "Code",
+          "window": "timetrace-desktop — apps/desktop/src/ui.rs",
+          "lines": [
+            "fn day_view(s: &AppState) -> Element {",
+            "    let cards = s.snapshot.as_ref().map(|x| &x.day.cards);",
+            "    // vertical hour scale, cards positioned by start/end",
+            "    let compact = s.zoom < 0.95;",
+            "    inspector(s, selected_card)"
+          ]
+        },
+        {
+          "app": "Figma",
+          "window": "Timetrace — day timeline",
+          "lines": [
+            "Day timeline / activity cards",
+            "Card states: provisional, final, locked",
+            "Compact mode for 13-inch screens",
+            "Inspector: evidence, title edit, category override",
+            "Prototype: click a raw span to inspect frames"
+          ]
+        },
+        {
+          "app": "Chrome",
+          "window": "localhost:7788 — Timetrace",
+          "url": "http://127.0.0.1:7788/",
+          "lines": [
+            "Day view — 2026-12-03",
+            "09:00 Journal worker: validation 42 min",
+            "10:30 Daily standup 15 min",
+            "Recent screenshots",
+            "GET /v1/journal/day 200 OK"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "11:06",
+      "end": "11:12",
+      "intent": "quick social media check",
+      "category": "distraction",
+      "intervalMinutes": 3,
+      "screens": [
+        {
+          "app": "X",
+          "window": "Home / X",
+          "url": "https://x.com/home",
+          "lines": [
+            "Following",
+            "«Rust GUI frameworks in 2026» — 1.2K posts",
+            "Someone: local-first apps are having a moment",
+            "Suggested for you: 10 terminal tricks",
+            "Trending: #buildinpublic"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "11:12",
+      "end": "11:30",
+      "intent": "day view UI: timeline and inspector",
+      "category": "work",
+      "intervalMinutes": 3,
+      "screens": [
+        {
+          "app": "Code",
+          "window": "timetrace-desktop — apps/desktop/src/ui.rs",
+          "lines": [
+            "fn inspector(s: &AppState, id: Option<&str>) -> Element {",
+            "    // title edit, category override, lock, regenerate",
+            "    evidence_gallery(s, card)",
+            "    let focused = s.selected_span.is_some();",
+            "// keep the frame loop off HTTP; Rune workers fetch"
+          ]
+        },
+        {
+          "app": "Figma",
+          "window": "Timetrace — inspector",
+          "lines": [
+            "Inspector / evidence panel",
+            "Title edit in place",
+            "Category override + lock",
+            "Regenerate card",
+            "Screenshot strip: 4 recent frames"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "11:30",
+      "end": "12:10",
+      "intent": "researching Rust GUI and layout options",
+      "category": "work",
+      "intervalMinutes": 4,
+      "screens": [
+        {
+          "app": "Chrome",
+          "window": "docs.rs — rune",
+          "url": "https://docs.rs/rune/latest/rune/",
+          "lines": [
+            "rune 0.14 — native Rust UI",
+            "AppSpec, AppState, Element, SurfaceFit",
+            "Latest<T> for blocking work on a worker pool",
+            "ImageCache and wgpu surfaces",
+            "Docs: scenes, headless rendering, snapshots"
+          ]
+        },
+        {
+          "app": "GitHub",
+          "window": "anomalyco/rune — examples",
+          "url": "https://github.com/anomalyco/rune/tree/main/examples",
+          "lines": [
+            "examples/day_view.rs",
+            "examples/inspector.rs",
+            "Virtualized lists and scroll areas",
+            "TextEdit, KeyEvent, Command shortcuts",
+            "Headless: cargo run -- --scene day --snap day.png"
+          ]
+        },
+        {
+          "app": "YouTube",
+          "window": "Rust GUI frameworks in 2026 — comparison",
+          "url": "https://www.youtube.com/watch?v=rust-gui-2026",
+          "lines": [
+            "Rust GUI frameworks in 2026",
+            "egui vs Iced vs Rune vs Slint",
+            "Immediate mode, retained mode, native widgets",
+            "Performance on a 13-inch MacBook Air",
+            "12:41 / 24:08"
+          ]
+        },
+        {
+          "app": "Chrome",
+          "window": "Stack Overflow — virtualized scroll in Rust UI",
+          "url": "https://stackoverflow.com/questions/rust-ui-virtual-scroll",
+          "lines": [
+            "How to keep a 5,000-row timeline at 60 fps",
+            "Answer: measure only visible rows",
+            "Use a fixed row height and an index offset",
+            "Cache images by content hash",
+            "Accepted answer — 42 votes"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "12:50",
+      "end": "13:20",
+      "intent": "release checklist and inbox",
+      "category": "work",
+      "intervalMinutes": 3,
+      "screens": [
+        {
+          "app": "Mail",
+          "window": "Inbox — 6 unread",
+          "lines": [
+            "GitHub: PR #41 review requested",
+            "Figma: Вера shared «Timetrace — day timeline»",
+            "App Store Connect: build processing finished",
+            "Linear: TT-118 move the inspector into the aside",
+            "From: Тимур — release checklist for Friday"
+          ]
+        },
+        {
+          "app": "Notion",
+          "window": "Timetrace — release checklist",
+          "lines": [
+            "Release checklist / 0.1.0",
+            "macOS capture permissions — done",
+            "stable signing and TCC grants — in progress",
+            "migration notes — todo",
+            "seed demo day on first launch — done",
+            "publish universal .app to GitHub release — todo"
+          ]
+        },
+        {
+          "app": "Calendar",
+          "window": "December 2026 — week view",
+          "lines": [
+            "Thu 3 Dec — Daily standup 10:30",
+            "Thu 3 Dec — Design review 13:35",
+            "Fri 4 Dec — Release cut 16:00",
+            "Focus block: 09:00–11:00 journal worker",
+            "No meetings after 15:30"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "13:20",
+      "end": "13:35",
+      "intent": "social media break",
+      "category": "distraction",
+      "intervalMinutes": 3,
+      "screens": [
+        {
+          "app": "X",
+          "window": "Home / X",
+          "url": "https://x.com/home",
+          "lines": [
+            "Following",
+            "Thread: «I rebuilt my journal app in Rust»",
+            "Someone: screenshot of a local-first timeline",
+            "For you: 12 CSS tricks you forgot",
+            "Trending: #indiedev"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "13:35",
+      "end": "14:20",
+      "intent": "design review of the day timeline",
+      "category": "work",
+      "intervalMinutes": 4,
+      "screens": [
+        {
+          "app": "Figma",
+          "window": "Timetrace — design review",
+          "lines": [
+            "Day timeline / review",
+            "Вера: карточки должны начинаться на границе часа",
+            "Борис: inspector не должен перекрывать таймлайн",
+            "Compact mode: 12 columns, 4 px gap",
+            "Comments: 7 open, 3 resolved"
+          ]
+        },
+        {
+          "app": "Slack",
+          "window": "#design — timeline review",
+          "lines": [
+            "Вера: перенесла макет в компактный режим",
+            "Борис: на 13 дюймах карточки читаются лучше",
+            "Алиса: давайте оставим шкалу слева, инспектор справа",
+            "Тимур: нужен пустой state для дня без активности",
+            "Вера: поправлю отступы и пришлю вторую версию"
+          ]
+        },
+        {
+          "app": "Zoom",
+          "window": "Design review — screen share",
+          "lines": [
+            "Participants: Вера, Алиса, Борис",
+            "Вера is sharing «Timetrace — day timeline»",
+            "Cursor on the inspector panel",
+            "Action item: move evidence below the title",
+            "Next review: Friday 14:00"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "14:20",
+      "end": "14:40",
+      "intent": "personal Telegram chat",
+      "category": "personal",
+      "intervalMinutes": 4,
+      "screens": [
+        {
+          "app": "Telegram",
+          "window": "Саша — личные сообщения",
+          "lines": [
+            "Саша: привет, ты сегодня освободишься к семи?",
+            "Я: привет, скорее к половине восьмого, ещё релиз",
+            "Саша: ок, тогда закажу столик на 20:00",
+            "Я: давай, только не слишком шумное место",
+            "Саша: понял, скину вариант"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "14:40",
+      "end": "15:30",
+      "intent": "release notes and macOS packaging",
+      "category": "work",
+      "intervalMinutes": 4,
+      "screens": [
+        {
+          "app": "Code",
+          "window": "timetrace — packaging/macos/Info.plist",
+          "lines": [
+            "CFBundleIdentifier com.rimgro.timetrace",
+            "CFBundleExecutable Timetrace",
+            "LSMinimumSystemVersion 13.0",
+            "NSHighResolutionCapable true",
+            "// launcher starts engine + desktop"
+          ]
+        },
+        {
+          "app": "Terminal",
+          "window": "timetrace — cargo build --release",
+          "lines": [
+            "$ cargo build --release -p timetrace-daemon",
+            "Compiling timetrace-core v0.1.0",
+            "Compiling timetrace-capture v0.1.0",
+            "Finished `release` profile [optimized] target(s) in 3m 12s",
+            "$ scripts/install-app.sh --debug --no-open",
+            "bundle signed: com.rimgro.timetrace"
+          ]
+        },
+        {
+          "app": "GitHub",
+          "window": "Release v0.1.0-macos-preview",
+          "url": "https://github.com/rimgro/timetrace/releases/tag/v0.1.0-macos-preview",
+          "lines": [
+            "Timetrace 0.1.0 — macOS preview",
+            "Universal .app (Apple Silicon + Intel)",
+            "Ad-hoc signed, not notarized",
+            "Known issue: grant Screen Recording after first launch",
+            "Assets: Timetrace-0.1.0-macos.zip"
+          ]
+        },
+        {
+          "app": "Notion",
+          "window": "Release notes — 0.1.0",
+          "lines": [
+            "What changed",
+            "Day view with activity cards and focus blocks",
+            "Week dashboard and hourly heatmap",
+            "Timeline search over screen text",
+            "macOS capture: AX first, OCR fallback",
+            "Known limitations: no audio, no MCP yet"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "15:30",
+      "end": "15:45",
+      "intent": "YouTube break",
+      "category": "distraction",
+      "intervalMinutes": 4,
+      "screens": [
+        {
+          "app": "YouTube",
+          "window": "How to make a mechanical keyboard quieter",
+          "url": "https://www.youtube.com/watch?v=keyboard-quiet",
+          "lines": [
+            "How to make a mechanical keyboard quieter",
+            "Recommended for you",
+            "Lubing switches, foam, tape mod",
+            "08:12 / 16:40",
+            "Subscribe"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "15:45",
+      "end": "16:30",
+      "intent": "prompt and validator iteration on scenario data",
+      "category": "work",
+      "intervalMinutes": 4,
+      "screens": [
+        {
+          "app": "Code",
+          "window": "timetrace-core — prompts/journal-cards.md",
+          "lines": [
+            "Group by intent, not by application.",
+            "Cover every observed stretch with cards. Do not cover gaps.",
+            "Anything distracting for less than 10 minutes goes into distractions[].",
+            "Title: 3–6 words, at most 40 characters, one object.",
+            "Write prose in the language of the evidence; default to Russian."
+          ]
+        },
+        {
+          "app": "Terminal",
+          "window": "timetrace — scenario replay",
+          "lines": [
+            "$ timetrace scenario office-day.json --window-minutes 30",
+            "scenario office-day: seeded 138 frames",
+            "journal Done 09:00..09:30 cards=2",
+            "journal Done 09:30..10:00 cards=1",
+            "journal Done 10:00..10:30 cards=1",
+            "report: /tmp/timetrace-lab/office-day-30.json"
+          ]
+        },
+        {
+          "app": "Chrome",
+          "window": "127.0.0.1:7788/v1/journal/runs",
+          "url": "http://127.0.0.1:7788/v1/journal/runs",
+          "lines": [
+            "{\"kind\":\"cards\",\"model\":\"opencode_go::deepseek-v4.1-flash\"}",
+            "\"promptVersion\":\"cards-v1\",\"ok\":true",
+            "\"inputChars\":8421,\"outputChars\":1140",
+            "\"latencyMs\":18200",
+            "\"kind\":\"text\",\"ok\":true"
+          ]
+        },
+        {
+          "app": "Code",
+          "window": "timetrace-core — journal/schema.rs",
+          "lines": [
+            "pub const CARDS_PROMPT_VERSION: &str = \"cards-v1\";",
+            "pub fn cards_schema() -> Value {",
+            "    json!({\"type\": \"object\", \"required\": [\"cards\"]})",
+            "// schema keeps the model honest about timestamps",
+            "// validator still owns geometry"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "16:30",
+      "end": "16:40",
+      "intent": "away from keyboard",
+      "category": "idle",
+      "intervalMinutes": 2,
+      "idle": true,
+      "screens": [
+        {
+          "app": "Code",
+          "window": "timetrace-core — journal/worker.rs",
+          "lines": [
+            "fn process_window(&self, start: DateTime<Utc>, end: DateTime<Utc>)",
+            "// no input for 10 minutes",
+            "// screen unchanged",
+            "// idle frame"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "16:40",
+      "end": "17:10",
+      "intent": "planning tomorrow and inbox cleanup",
+      "category": "work",
+      "intervalMinutes": 4,
+      "screens": [
+        {
+          "app": "Notion",
+          "window": "Daily plan — 3 December",
+          "lines": [
+            "Tomorrow",
+            "09:00–11:00 finish prompt and validator iteration",
+            "11:00 review PR #41 with Борис",
+            "13:00 release cut and smoke test",
+            "16:00 write migration notes",
+            "Inbox: 0"
+          ]
+        },
+        {
+          "app": "Calendar",
+          "window": "December 2026 — week view",
+          "lines": [
+            "Fri 4 Dec — Release cut 16:00",
+            "Fri 4 Dec — 1:1 with Тимур 11:30",
+            "Sat 5 Dec — no events",
+            "Focus time: 9 hours this week",
+            "Next: Friday release"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "17:10",
+      "end": "17:30",
+      "intent": "personal trip planning",
+      "category": "personal",
+      "intervalMinutes": 4,
+      "screens": [
+        {
+          "app": "Chrome",
+          "window": "Booking.com — weekend in Tbilisi",
+          "url": "https://www.booking.com/searchresults/tbilisi",
+          "lines": [
+            "Tbilisi — 12–14 December",
+            "Apartments in Vera, 9.2 rating",
+            "Free cancellation before 10 December",
+            "Total for 2 nights: 240 GEL",
+            "Map, reviews, breakfast included"
+          ]
+        },
+        {
+          "app": "Maps",
+          "window": "Tbilisi — walking route",
+          "url": "https://maps.google.com/tbilisi",
+          "lines": [
+            "Tbilisi, Georgia",
+            "Route: Freedom Square → Rustaveli Avenue",
+            "1.8 km, 24 min on foot",
+            "Coffee: 3 saved places",
+            "Weather: +8 °C, light rain"
+          ]
+        }
+      ]
+    }
+  ]
+}

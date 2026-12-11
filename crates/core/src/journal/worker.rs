@@ -461,14 +461,30 @@ pub async fn run_day(
     llm: Arc<dyn LlmClient>,
     day: NaiveDate,
 ) -> Result<usize> {
-    let journal = Journal::new(Arc::new(db.try_clone()?), Arc::new(config.clone()), llm);
-    let clock = journal.clock();
+    let clock = DayClock {
+        day_start_hour: config.journal.day_start_hour,
+        utc_offset_minutes: config.journal.utc_offset_minutes,
+    };
     let (start, end) = clock.bounds(day);
+    run_range(db, config, llm, start, end).await
+}
+
+/// Processes every journal window in `[start, end)`. Used by `run_day` and by
+/// scenario experiments that only care about a slice of the day.
+pub async fn run_range(
+    db: &Db,
+    config: &Config,
+    llm: Arc<dyn LlmClient>,
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+) -> Result<usize> {
+    let journal = Journal::new(Arc::new(db.try_clone()?), Arc::new(config.clone()), llm);
+    let step = Duration::minutes(config.journal.window_minutes.max(1));
     let mut cursor = start;
     let mut total = 0;
     while cursor < end {
-        let next = cursor + Duration::minutes(config.journal.window_minutes.max(1));
-        // Treat the whole day as already in the past so cards are final, not provisional.
+        let next = (cursor + step).min(end);
+        // Treat the whole range as already in the past so cards are final, not provisional.
         let report = journal
             .process_window(cursor, next, end + Duration::hours(1))
             .await?;

@@ -4,9 +4,11 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use chrono::{Datelike, Duration as ChronoDuration, Local, NaiveDate, NaiveTime, Timelike};
-use rune::{Image, ImageCache, Latest, TextEdit, Waker};
+use rune::{AppHandle, Image, ImageCache, Latest, TextEdit, Waker};
 
 use crate::api::{self, Action, Fetched, Frame, Request, Screen, Snapshot, Span};
+use crate::prefs::Prefs;
+use crate::update::UpdateState;
 
 pub type ImageFetched = (String, Result<Vec<u8>, String>);
 
@@ -17,6 +19,14 @@ pub struct AppState {
     pub image_jobs: HashSet<String>,
     pub images: HashMap<String, Image>,
     pub frame_image: Option<Image>,
+
+    /// The native handle, for tray actions that must show the hidden window.
+    pub app: Option<AppHandle<AppState>>,
+    /// False when the tray icon could not be created (headless or no host), in
+    /// which case closing the window must still be able to end the app.
+    pub tray_ready: bool,
+    pub prefs: Prefs,
+    pub updates: UpdateState,
 
     pub screen: Screen,
     /// Width of the navigation rail and the right-hand panel, dragged by hand.
@@ -70,6 +80,10 @@ impl Default for AppState {
             image_jobs: HashSet::new(),
             images: HashMap::new(),
             frame_image: None,
+            app: None,
+            tray_ready: false,
+            prefs: Prefs::load(),
+            updates: UpdateState::default(),
             screen: Screen::Day,
             rail_w: crate::ui::RAIL,
             aside_w: crate::ui::ASIDE,
@@ -106,6 +120,7 @@ impl AppState {
     pub fn set_waker(&mut self, waker: Waker) {
         self.latest.set_waker(waker.clone());
         self.image_latest.set_waker(waker.clone());
+        self.updates.set_waker(waker.clone());
         self.image_cache = Some(ImageCache::new(waker));
     }
 
@@ -134,6 +149,24 @@ impl AppState {
 
     pub fn refresh(&mut self) {
         self.begin(Action::Load);
+    }
+
+    /// Asks GitHub for a newer release; the answer lands in `poll`.
+    pub fn check_updates(&mut self) {
+        self.updates.check(self.prefs.allow_prerelease);
+    }
+
+    /// Downloads and applies the release the last check found.
+    pub fn install_update(&mut self) {
+        if let Some(release) = self.updates.available().cloned() {
+            self.updates.install(release);
+        }
+    }
+
+    /// Changes a desktop preference and writes it to disk.
+    pub fn set_pref(&mut self, change: impl FnOnce(&mut Prefs)) {
+        change(&mut self.prefs);
+        self.prefs.save();
     }
 
     pub fn go(&mut self, screen: Screen) {
@@ -414,9 +447,13 @@ impl AppState {
                 }
             })
             .map(|frames| {
+                // Repeated observations can share one stored image now, so
+                // collapse paths before requesting thumbnails.
+                let mut seen = HashSet::new();
                 frames
                     .iter()
                     .filter_map(|f| f.snapshot_path.clone())
+                    .filter(|path| seen.insert(path.clone()))
                     .take(recent_take)
                     .collect()
             })
@@ -447,6 +484,21 @@ impl AppState {
 
     pub fn poll(self: &mut Self, tx: &mut rune::Tx) -> bool {
         let mut changed = false;
+        if self.updates.poll(tx) {
+            if let Some(release) = self.updates.available() {
+                self.notice = Some(format!("Доступно обновление {}", release.tag_name));
+            }
+            changed = true;
+        }
+        if !self.fixture
+            && !crate::headless()
+            && self.prefs.auto_check_updates
+            && !self.updates.busy()
+            && self.updates.due()
+        {
+            self.check_updates();
+            changed = true;
+        }
         if self.poll_landed() {
             self.ensure_evidence_images();
             if let Some(id) = self.selected_frame.clone() {

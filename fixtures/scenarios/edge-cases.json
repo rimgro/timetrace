@@ -1,0 +1,187 @@
+{
+  "name": "edge-cases",
+  "description": "Privacy filters, idle, unreadable screens, short distraction and a personal/work boundary",
+  "utcOffsetMinutes": 180,
+  "day": "2026-12-04",
+  "segments": [
+    {
+      "start": "09:00",
+      "end": "09:12",
+      "intent": "API token auth",
+      "category": "work",
+      "intervalMinutes": 3,
+      "screens": [
+        {
+          "app": "Code",
+          "window": "timetrace-core — api.rs",
+          "lines": [
+            "fn require_ready(engine: &Engine) -> Result<()> {",
+            "    // Authorization: Bearer <token>",
+            "    if let Some(token) = &engine.config.api.token {",
+            "        verify_bearer(headers, token)?;",
+            "    }",
+            "$ cargo test -p timetrace-core api"
+          ]
+        },
+        {
+          "app": "Terminal",
+          "window": "timetrace — cargo test api",
+          "lines": [
+            "$ cargo test -p timetrace-core api",
+            "running 1 test",
+            "test health_status_and_day_roundtrip ... ok",
+            "test result: ok. 1 passed; 0 failed"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "09:12",
+      "end": "09:16",
+      "intent": "password manager (must never be stored)",
+      "category": "private",
+      "intervalMinutes": 2,
+      "screens": [
+        {
+          "app": "1Password",
+          "window": "Vault: Work — GitHub token",
+          "lines": [
+            "GitHub personal access token",
+            "Username: rimgro",
+            "Password: ••••••••••••",
+            "Copy / Reveal"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "09:16",
+      "end": "09:20",
+      "intent": "bank page (must never be stored)",
+      "category": "private",
+      "intervalMinutes": 2,
+      "screens": [
+        {
+          "app": "Chrome",
+          "window": "Bank — account statement",
+          "url": "https://bank.example/account/statement",
+          "lines": [
+            "Account statement",
+            "Card ending 4242",
+            "Available balance: 1 240.00",
+            "Transfer / Pay"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "09:20",
+      "end": "09:25",
+      "intent": "API token auth",
+      "category": "work",
+      "intervalMinutes": 3,
+      "screens": [
+        {
+          "app": "Code",
+          "window": "timetrace-core — api.rs",
+          "lines": [
+            "let token = engine.config.api.token.as_deref();",
+            "// /health stays public",
+            "// every other route checks the bearer token",
+            "test health_status_and_day_roundtrip"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "09:25",
+      "end": "09:28",
+      "intent": "quick X check",
+      "category": "distraction",
+      "intervalMinutes": 3,
+      "screens": [
+        {
+          "app": "X",
+          "window": "Home / X",
+          "url": "https://x.com/home",
+          "lines": [
+            "Following",
+            "Someone: API tokens in local-first apps",
+            "For you: a thread about SQLite WAL",
+            "Trending: #rustlang"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "09:28",
+      "end": "09:32",
+      "intent": "API token auth",
+      "category": "work",
+      "intervalMinutes": 4,
+      "screens": [
+        {
+          "app": "Code",
+          "window": "timetrace-core — api.rs",
+          "lines": [
+            "if let Some(token) = &engine.config.api.token {",
+            "    verify_bearer(headers, token)?;",
+            "}",
+            "Ok(())"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "09:32",
+      "end": "09:42",
+      "intent": "away from keyboard",
+      "category": "idle",
+      "intervalMinutes": 2,
+      "idle": true,
+      "screens": [
+        {
+          "app": "Code",
+          "window": "timetrace-core — api.rs",
+          "lines": [
+            "// screen unchanged",
+            "// no keyboard or pointer input",
+            "// idle frame"
+          ]
+        }
+      ]
+    },
+    {
+      "start": "09:42",
+      "end": "09:50",
+      "intent": "unreadable screen",
+      "category": "system",
+      "intervalMinutes": 3,
+      "screens": [
+        {
+          "app": "Code",
+          "window": "timetrace-core — api.rs",
+          "lines": []
+        }
+      ]
+    },
+    {
+      "start": "09:50",
+      "end": "10:00",
+      "intent": "personal Telegram chat",
+      "category": "personal",
+      "intervalMinutes": 4,
+      "screens": [
+        {
+          "app": "Telegram",
+          "window": "Саша — личные сообщения",
+          "lines": [
+            "Саша: ты взял билеты?",
+            "Я: да, на 12-е, вечером",
+            "Саша: отлично, тогда я забронирую отель"
+          ]
+        }
+      ]
+    }
+  ]
+}

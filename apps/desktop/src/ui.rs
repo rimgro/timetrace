@@ -8,7 +8,9 @@ use rune::{
 };
 
 use crate::api::{self, Action, CaptureEvent, Card, Day, Screen, Span};
+use crate::prefs::Prefs;
 use crate::state::{self, AppState, human_minutes, minutes_between, minutes_of_day, relative_age};
+use crate::update::Phase as UpdatePhase;
 
 pub const RAIL: f32 = 212.0;
 pub const ASIDE: f32 = 380.0;
@@ -696,6 +698,28 @@ fn topbar(s: &AppState, _cx: &mut Cx<AppState>, p: &Palette) -> El {
             .gap(8.0)
             .center_y()
             .child(button("Обновить", p, false).on_press(|s: &mut AppState| s.refresh())),
+    };
+
+    let actions = match s.updates.available() {
+        Some(release) if s.screen != Screen::Settings => row()
+            .gap(10.0)
+            .center_y()
+            .child(
+                text(format!("↑ {}", release.tag_name))
+                    .key("update-chip")
+                    .font(LABEL)
+                    .px(9.0)
+                    .py(5.0)
+                    .radius(R_PILL)
+                    .color(p.green.mix(p.bg, 0.45))
+                    .fill(p.green.alpha(0.14))
+                    .border(1.0, p.green.alpha(0.3))
+                    .label("Доступно обновление")
+                    .help("Открыть настройки и обновить Timetrace")
+                    .on_press(|s: &mut AppState| s.go(Screen::Settings)),
+            )
+            .child(actions),
+        _ => actions,
     };
 
     row()
@@ -3712,18 +3736,122 @@ fn settings_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
                 ),
         );
 
+    let mut update_card = settings_card("Обновления", &p);
+    update_card = update_card
+        .child(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    text(format!(
+                        "Timetrace {}",
+                        timetrace_updater::current_version()
+                    ))
+                    .font(NUM)
+                    .color(p.faint),
+                )
+                .child(chip("GitHub Releases", p.panel3, &p)),
+        )
+        .child(
+            text(s.updates.status_line())
+                .font(SMALL)
+                .color(match &s.updates.phase {
+                    UpdatePhase::Failed { .. } => p.red,
+                    UpdatePhase::Available(_) => p.green,
+                    UpdatePhase::UpToDate => p.green,
+                    _ => p.muted,
+                })
+                .wrap()
+                .w_full(),
+        );
+    let release = s.updates.available().cloned();
+    if let Some(release) = &release {
+        update_card = update_card.child(
+            text(release.title())
+                .font(SMALL)
+                .color(p.text)
+                .wrap()
+                .w_full(),
+        );
+        let notes = release.short_notes(360);
+        if !notes.is_empty() {
+            update_card = update_card.child(text(notes).font(SMALL).color(p.muted).wrap().w_full());
+        }
+    }
+    let working = matches!(s.updates.phase, UpdatePhase::Working(_));
+    let mut update_buttons = row()
+        .gap(8.0)
+        .child(button("Проверить", &p, false).on_press(|s: &mut AppState| s.check_updates()));
+    if let Some(release) = &release
+        && !working
+    {
+        if s.updates.support.is_supported() {
+            update_buttons = update_buttons.child(
+                button(format!("Установить {}", release.tag_name), &p, true)
+                    .on_press(|s: &mut AppState| s.install_update()),
+            );
+        } else if !release.html_url.is_empty() {
+            let url = release.html_url.clone();
+            update_buttons = update_buttons.child(
+                button("Скачать с GitHub", &p, true).on_press_tx_any(move |tx| {
+                    let _ = tx.open_url(&url);
+                }),
+            );
+        }
+    }
+    update_card = update_card.child(update_buttons);
+    if let Some(reason) = s.updates.support.reason()
+        && release.is_some()
+        && !s.updates.support.is_supported()
+    {
+        update_card = update_card.child(text(reason).font(SMALL).color(p.faint).wrap().w_full());
+    }
+
+    let behavior_card = settings_card("Окно и трей", &p)
+        .child(pref_toggle(
+            "Закрывать в трей",
+            "Кнопка закрытия прячет окно; приложение остаётся в трее",
+            s.prefs.close_to_tray,
+            |prefs| prefs.close_to_tray = !prefs.close_to_tray,
+            &p,
+        ))
+        .child(pref_toggle(
+            "Проверять обновления",
+            "Раз в несколько часов, без участия пользователя",
+            s.prefs.auto_check_updates,
+            |prefs| prefs.auto_check_updates = !prefs.auto_check_updates,
+            &p,
+        ))
+        .child(pref_toggle(
+            "Предварительные релизы",
+            "Показывать -rc и -beta сборки",
+            s.prefs.allow_prerelease,
+            |prefs| prefs.allow_prerelease = !prefs.allow_prerelease,
+            &p,
+        ));
+    #[cfg(target_os = "macos")]
+    let behavior_card = behavior_card.child(pref_toggle(
+        "Скрывать иконку в Dock",
+        "Свёрнутое окно живёт только в верхнем баре",
+        s.prefs.hide_dock_icon,
+        |prefs| prefs.hide_dock_icon = !prefs.hide_dock_icon,
+        &p,
+    ));
+
     let left = col()
         .grow(1.0)
         .min_w(0.0)
         .gap(10.0)
         .child(permission_card)
         .child(capture_card)
-        .child(privacy_card);
+        .child(privacy_card)
+        .child(behavior_card);
     let right = col()
         .grow(1.0)
         .min_w(0.0)
         .gap(10.0)
         .child(model_card)
+        .child(update_card)
         .child(retention_card)
         .child(danger);
 
@@ -3749,6 +3877,39 @@ fn settings_card(title: &str, p: &Palette) -> El {
         .fill(p.panel)
         .border(1.0, p.line)
         .child(text(title).font(H3).color(p.text))
+}
+
+/// A switch for a desktop preference, persisted on press.
+fn pref_toggle(label: &str, desc: &str, on: bool, flip: fn(&mut Prefs), p: &Palette) -> El {
+    row()
+        .w_full()
+        .px(9.0)
+        .py(7.0)
+        .gap(10.0)
+        .center_y()
+        .radius(R_MD)
+        .role("switch")
+        .label(label)
+        .fill(p.panel2.alpha(0.45))
+        .child(
+            col()
+                .grow(1.0)
+                .gap(2.0)
+                .child(text(label).font(SMALL).color(p.text))
+                .child(text(desc).font(SMALL).color(p.faint)),
+        )
+        .child(
+            el().size(34.0, 20.0)
+                .radius(10.0)
+                .fill(if on { p.green } else { p.panel3 })
+                .on_press(move |s: &mut AppState| s.set_pref(flip))
+                .child(
+                    el().size(16.0, 16.0)
+                        .radius(8.0)
+                        .fill(if on { p.bg } else { p.faint })
+                        .absolute(if on { 16.0 } else { 2.0 }, 2.0),
+                ),
+        )
 }
 
 fn permission_row(title: &str, desc: &str, ok: bool, p: &Palette) -> El {

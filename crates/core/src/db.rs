@@ -169,6 +169,30 @@ impl Db {
         Ok(out)
     }
 
+    /// Newest stored screenshot for an identical observation. Games and video
+    /// change pixels without changing app/window/text; reusing the image the
+    /// activity started with keeps one screenshot per stretch instead of one
+    /// per animation frame.
+    pub fn snapshot_for_hash(
+        &self,
+        hash: &str,
+        since: DateTime<Utc>,
+        until: DateTime<Utc>,
+    ) -> Result<Option<String>> {
+        let conn = self.lock();
+        let path = conn
+            .query_row(
+                "SELECT snapshot_path FROM frames
+                 WHERE content_hash = ?1 AND captured_at >= ?2 AND captured_at <= ?3
+                   AND snapshot_path IS NOT NULL
+                 ORDER BY captured_at DESC LIMIT 1",
+                params![hash, util::ts(since), util::ts(until)],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        Ok(path)
+    }
+
     pub fn frames_page(
         &self,
         from: DateTime<Utc>,
@@ -1169,6 +1193,36 @@ mod tests {
             visual_hash: 0,
             elements: vec![],
         }
+    }
+
+    #[test]
+    fn identical_observation_reuses_recent_snapshot() {
+        let db = Db::in_memory().unwrap();
+        let at = Utc.with_ymd_and_hms(2026, 3, 1, 10, 0, 0).unwrap();
+        let mut first = frame(at, "Fortnite", "Fortnite");
+        first.snapshot_path = Some("aa/bb/first.webp".into());
+        db.insert_frame(&first, &[]).unwrap();
+        let mut second = frame(at + chrono::Duration::minutes(3), "Fortnite", "Fortnite");
+        second.snapshot_path = Some("cc/dd/second.webp".into());
+        db.insert_frame(&second, &[]).unwrap();
+
+        let found = db
+            .snapshot_for_hash(
+                &first.content_hash,
+                at - chrono::Duration::minutes(15),
+                at + chrono::Duration::minutes(5),
+            )
+            .unwrap();
+        assert_eq!(found.as_deref(), Some("cc/dd/second.webp"));
+
+        let stale = db
+            .snapshot_for_hash(
+                &first.content_hash,
+                at + chrono::Duration::minutes(4),
+                at + chrono::Duration::minutes(5),
+            )
+            .unwrap();
+        assert_eq!(stale, None);
     }
 
     #[test]

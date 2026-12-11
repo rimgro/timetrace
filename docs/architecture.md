@@ -3,7 +3,7 @@
 ```
 ┌─────────────────────────┐        ┌──────────────────────────────────────┐
 │ timetrace (daemon)      │        │ clients                              │
-│                         │        │  apps/desktop  (Rune, macOS first)   │
+│                         │        │  apps/desktop  (Rune, macOS+Windows) │
 │  capture ─┐             │  HTTP  │  future: web, Android companion      │
 │           ▼             │◄──────►│                                      │
 │  SQLite (frames, cards) │  JSON  └──────────────────────────────────────┘
@@ -22,8 +22,9 @@ possible later.
 | Crate | Responsibility |
 |---|---|
 | `timetrace-core` | config, SQLite schema, evidence packs, journal worker, validator, LLM providers, HTTP API, snapshots |
-| `timetrace-capture` | `CaptureBackend` trait, deterministic mock/demo backend, macOS backend |
+| `timetrace-capture` | `CaptureBackend` trait, deterministic mock/demo backend, macOS (AX) and Windows (UIA) backends |
 | `timetrace-daemon` | `timetrace` binary: capture loop, worker loop, retention, `axum` server, CLI |
+| `timetrace-updater` | GitHub Releases check, checksum verification, and the detached in-place installer |
 | `apps/desktop` | Rune UI, separate workspace |
 
 Every platform-specific piece sits behind a trait:
@@ -36,8 +37,10 @@ pub trait CaptureBackend: Send {
 }
 ```
 
-A Windows backend (WGC + UIA + WASAPI), a Linux backend (PipeWire + AT-SPI) or a
-mobile uploader can be added by implementing one method.
+The Windows backend captures with `xcap`, reads the foreground window through
+`active-win-pos-rs` and its text through UI Automation (a `TextPattern` when the
+app exposes one, a bounded tree walk otherwise). A Linux backend (PipeWire +
+AT-SPI) or a mobile uploader can be added by implementing one method.
 
 ## Desktop client
 
@@ -52,17 +55,33 @@ cards, unprocessed observations and real gaps. A statistic sidebar mirrors the
 reference product: category split, longest focus, distraction share, hourly
 heat, recent screenshots and the recap.
 
+The client also owns the tray icon (`rune::Tray`) and the update check. Closing
+the window hides it and keeps the app in the notification area / menu bar; the
+tray menu can reopen it, run a journal tick, check for updates, open Settings or
+quit. Updates are just another `Latest` worker: GitHub is queried off the frame
+loop, the archive is verified against `SHA256SUMS.txt`, and a detached shell or
+PowerShell helper swaps the bundle after every Timetrace process of this
+installation has exited. See [releasing.md](releasing.md).
+
 ## Capture → storage
 
 `CaptureSample` = one frame (timestamp, app, window, url, document, text,
-elements, optional PNG) plus input buckets. The engine:
+elements, optional encoded image) plus input buckets. The engine:
 
 1. drops excluded apps / URL patterns before anything is written;
 2. seals the frame (`content_hash`, `simhash`);
 3. skips an identical observation within 30 s;
-4. stores the PNG content-addressed (`aa/bb/<blake3>.png`) — identical screens
-   share one file;
-5. inserts the row and its FTS entry in one transaction.
+4. reuses the previous snapshot when the screen's 9×8 difference hash barely
+   moved (cursor, clock) and the app/window stayed the same;
+5. stores the image content-addressed (`aa/bb/<blake3>.<ext>`) — identical
+   screens share one file, and the extension follows the encoded format;
+6. inserts the row and its FTS entry in one transaction.
+
+The capture backend downscales the screen before encoding: `snapshotMaxWidth`
+(default 1600 px) bounds the width, and `snapshotFormat` / `snapshotQuality`
+pick lossy WebP (default, quality 80), JPEG or lossless PNG. The journal model
+reads text only, so native Retina pixels are pure storage and transfer cost; a
+2880×1800 PNG becomes a ~60–120 KB WebP instead of several megabytes.
 
 Snapshots are optional and can be evicted while keeping text. Retention has two
 knobs: `mediaDays` and `snapshotMaxGb`.
@@ -72,7 +91,7 @@ knobs: `mediaDays` and `snapshotMaxGb`.
 A window never sends raw frames to the model. `evidence::build`:
 
 - collapses consecutive near-identical frames (Hamming distance on simhash) into
-  one entry with a `repeats` counter;
+  one entry with a `repeats` counter and the last observed `until` timestamp;
 - samples down to 80 entries, always keeping the first and last;
 - keeps at most four long text lines per frame (700 chars total);
 - computes real `gaps[]` (observations more than 5 min apart) and

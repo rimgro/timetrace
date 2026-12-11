@@ -99,7 +99,8 @@ Clients should render `userTitle ?? title` and `userCategory ?? category`.
 
 `GET /v1/frames?from=<rfc3339>&to=<rfc3339>&limit=100` → newest first.
 `GET /v1/frames/{id}`.
-`GET /v1/snapshots/{aa}/{bb}/{hash}.png` → PNG with immutable caching.
+`GET /v1/snapshots/{aa}/{bb}/{hash}.{ext}` → the stored image (`image/jpeg`,
+`image/webp` or `image/png`, matching the extension) with immutable caching.
 `GET /v1/search?q=journal+worker&limit=20` → frames (FTS5, prefix match on the
 last token).
 
@@ -152,7 +153,7 @@ changes; a `screen_locked` / `sleep` / `recording_paused` event opens a stretch
 that its `screen_unlocked` / `wake` / `recording_resumed` counterpart closes.
 
 `GET /v1/journal/cards/{id}/evidence` → `{ card, frames }` with up to 24 sampled
-frames inside the card. Frames include `snapshotPath`; fetch the PNG from
+frames inside the card. Frames include `snapshotPath`; fetch the image from
 `/v1/snapshots/<snapshotPath>`.
 
 `POST /v1/journal/cards/{id}/regenerate` → reprocesses that card's window. Locked
@@ -192,6 +193,9 @@ minutes of observed non-idle screen activity in that local hour.
   "paused": false,
   "allowOcr": true,
   "keepSnapshots": true,
+  "snapshotMaxWidth": 1600,
+  "snapshotFormat": "webp",
+  "snapshotQuality": 80,
   "excludedApps": ["1Password"],
   "excludedUrlPatterns": ["*/bank*"],
   "journalEnabled": true,

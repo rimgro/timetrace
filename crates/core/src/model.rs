@@ -124,12 +124,17 @@ pub struct CapturedFrame {
     pub text_source: TextSource,
     #[serde(default)]
     pub elements: Vec<Element>,
-    /// PNG bytes of the snapshot. `None` when the capture backend is text-only.
+    /// Encoded image bytes of the snapshot (JPEG, WebP or PNG). `None` when the
+    /// capture backend is text-only or snapshots are disabled.
     #[serde(skip)]
     pub snapshot_png: Option<Vec<u8>>,
-    /// Set by the engine after the PNG is written to the content-addressed store.
+    /// Set by the engine after the image is written to the content-addressed store.
     #[serde(default)]
     pub snapshot_path: Option<String>,
+    /// True when the screen looks like the previous stored snapshot, so the
+    /// engine should reuse its path instead of writing nearly identical bytes.
+    #[serde(skip)]
+    pub snapshot_reuse: bool,
     #[serde(default)]
     pub content_hash: String,
     #[serde(default)]
@@ -746,6 +751,9 @@ pub struct SettingsView {
     pub interval_secs: u64,
     pub idle_interval_secs: u64,
     pub keep_snapshots: bool,
+    pub snapshot_max_width: u32,
+    pub snapshot_format: String,
+    pub snapshot_quality: u8,
     pub allow_ocr: bool,
     pub excluded_apps: Vec<String>,
     pub excluded_url_patterns: Vec<String>,
@@ -771,6 +779,9 @@ pub struct SettingsPatch {
     pub interval_secs: Option<u64>,
     pub idle_interval_secs: Option<u64>,
     pub keep_snapshots: Option<bool>,
+    pub snapshot_max_width: Option<u32>,
+    pub snapshot_format: Option<String>,
+    pub snapshot_quality: Option<u8>,
     pub allow_ocr: Option<bool>,
     pub excluded_apps: Option<Vec<String>>,
     pub excluded_url_patterns: Option<Vec<String>>,

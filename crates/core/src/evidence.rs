@@ -71,6 +71,11 @@ pub struct FrameEvidence {
     /// How many further unchanged observations this entry stands for.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub repeats: u32,
+    /// End of a collapsed run: the last time this screen was still observed.
+    /// Without it a repeated screen looks like a single instant and the model
+    /// cannot tell that it stayed in front for twelve minutes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<DateTime<Utc>>,
 }
 
 fn is_zero(v: &u32) -> bool {
@@ -91,13 +96,15 @@ impl EvidencePack {
     pub fn observed_intervals(&self) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
         let mut out: Vec<(DateTime<Utc>, DateTime<Utc>)> = Vec::new();
         for f in &self.frames {
+            let start = f.at;
+            let end = f.until.unwrap_or(f.at);
             match out.last_mut() {
-                Some((_, end)) if f.at - *end <= Duration::minutes(GAP_MINUTES) => {
-                    if f.at > *end {
-                        *end = f.at;
-                    }
+                Some((_, current_end))
+                    if start - *current_end <= Duration::minutes(GAP_MINUTES) =>
+                {
+                    *current_end = (*current_end).max(end);
                 }
-                _ => out.push((f.at, f.at)),
+                _ => out.push((start, end)),
             }
         }
         out
@@ -155,6 +162,7 @@ pub fn build(
         if duplicate {
             if let Some(last) = kept.last_mut() {
                 last.repeats = last.repeats.saturating_add(1);
+                last.until = Some(f.captured_at);
             }
             prev = Some(f);
             continue;
@@ -204,6 +212,7 @@ fn frame_evidence(f: &Frame, events: &[UiEventBucket]) -> FrameEvidence {
         keys,
         idle: f.idle,
         repeats: 0,
+        until: None,
     }
 }
 
@@ -265,9 +274,10 @@ fn text_samples(text: &str) -> Vec<String> {
 fn gaps_of(frames: &[FrameEvidence]) -> Vec<Span> {
     let mut gaps = Vec::new();
     for pair in frames.windows(2) {
-        if pair[1].at - pair[0].at > Duration::minutes(GAP_MINUTES) {
+        let previous_end = pair[0].until.unwrap_or(pair[0].at);
+        if pair[1].at - previous_end > Duration::minutes(GAP_MINUTES) {
             gaps.push(Span {
-                start: pair[0].at,
+                start: previous_end,
                 end: pair[1].at,
             });
         }
@@ -276,12 +286,13 @@ fn gaps_of(frames: &[FrameEvidence]) -> Vec<Span> {
 }
 
 fn observed_minutes(frames: &[FrameEvidence]) -> u32 {
-    if frames.len() < 2 {
+    if frames.is_empty() {
         return 0;
     }
     let mut total = 0i64;
     for pair in frames.windows(2) {
-        let d = (pair[1].at - pair[0].at).num_minutes();
+        let previous_end = pair[0].until.unwrap_or(pair[0].at);
+        let d = (pair[1].at - previous_end).num_minutes();
         if d <= GAP_MINUTES {
             total += d.max(0);
         }
@@ -326,6 +337,7 @@ mod tests {
         let pack = build(t0, t0 + Duration::minutes(15), &frames, &[], &[], 6);
         assert_eq!(pack.frames.len(), 1);
         assert_eq!(pack.frames[0].repeats, 9);
+        assert_eq!(pack.frames[0].until, Some(t0 + Duration::minutes(9)));
     }
 
     #[test]

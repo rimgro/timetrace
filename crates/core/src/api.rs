@@ -330,7 +330,7 @@ async fn snapshot(
 ) -> Result<Response, CoreError> {
     let bytes = engine.snapshots.get(&path)?;
     Response::builder()
-        .header(header::CONTENT_TYPE, "image/png")
+        .header(header::CONTENT_TYPE, crate::snapshot::content_type(&path))
         .header(header::CACHE_CONTROL, "public, max-age=31536000, immutable")
         .body(axum::body::Body::from(bytes))
         .map_err(|e| CoreError::Invalid(e.to_string()))

@@ -7,8 +7,11 @@
 #![forbid(unsafe_code)]
 
 mod api;
+mod prefs;
 mod state;
+mod tray;
 mod ui;
+mod update;
 
 use rune::{App, AppHandle, AppSpec, Key, KeyEvent, TextEdit, Tx};
 use state::AppState;
@@ -97,6 +100,47 @@ fn key_capture(s: &mut AppState, ev: &KeyEvent, _tx: &mut Tx) -> bool {
     }
 }
 
+fn on_close(s: &mut AppState, tx: &mut Tx) {
+    // A macOS Quit, Cmd-Q or the Dock already decided to end the app.
+    if rune::quitting() {
+        return;
+    }
+    if !s.prefs.close_to_tray || !s.tray_ready {
+        tx.quit();
+        return;
+    }
+    if s.prefs.hide_dock_icon {
+        #[cfg(target_os = "macos")]
+        if let Some(app) = &s.app {
+            app.set_dock_icon(false);
+        }
+    }
+}
+
+/// Screenshot and script modes are headless: no tray, no update checks.
+fn headless() -> bool {
+    if std::env::var_os("TIMETRACE_FIXTURE").is_some()
+        || std::env::var_os("TIMETRACE_NO_TRAY").is_some()
+    {
+        return true;
+    }
+    std::env::args().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--snap"
+                | "--tree"
+                | "--script"
+                | "--list-scenes"
+                | "--list-windows"
+                | "--trace"
+                | "--strip"
+                | "--video"
+                | "--html"
+                | "--desktop"
+        )
+    })
+}
+
 fn main() {
     let spec = AppSpec::<AppState> {
         scenes: &[
@@ -150,11 +194,28 @@ fn main() {
         ..AppSpec::new("Timetrace", (1380.0, 900.0), AppState::default, ui::view)
     };
 
-    let app = App::new(spec).on_key_capture(key_capture);
+    let app = App::new(spec)
+        .keep_running()
+        .on_close(on_close)
+        .on_key_capture(key_capture);
     let handle: AppHandle<AppState> = app.handle();
+    let state_handle = handle.clone();
+    handle.update(move |s, _| s.app = Some(state_handle));
+
+    // The menu-bar / tray icon lives for the whole run; dropping it removes it.
+    let tray = if headless() {
+        None
+    } else {
+        tray::install(handle.clone())
+    };
+    if tray.is_some() {
+        handle.update(move |s, _| s.tray_ready = true);
+    }
+
+    let ready = handle.clone();
     app.init(AppState::default)
         .on_ready(move |_| {
-            handle.update(|s, tx| {
+            ready.update(|s, tx| {
                 tx.instant();
                 if std::env::var("TIMETRACE_FIXTURE").is_err() {
                     s.begin(api::Action::Load);
@@ -162,4 +223,5 @@ fn main() {
             });
         })
         .run();
+    drop(tray);
 }

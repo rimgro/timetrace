@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS frames (
     elements_json     TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_frames_time ON frames(captured_at);
+CREATE INDEX IF NOT EXISTS idx_frames_hash ON frames(content_hash, captured_at);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS frames_fts USING fts5(
     id UNINDEXED,

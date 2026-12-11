@@ -169,10 +169,12 @@ impl Engine {
         }
         frame.seal();
 
+        let last = self.last_visible_frame()?;
+
         // Cheap duplicate guard: the capture backend may sample faster than the screen changes.
         // The pixel hash is part of it, or a visually different window with the
         // same title and text (two Finder windows, for example) would be lost.
-        if let Some(last) = self.last_visible_frame()? {
+        if let Some(last) = &last {
             let same_pixels = util::hamming(last.visual_hash, frame.visual_hash)
                 <= self.config.capture.visual_change_threshold;
             if last.content_hash == frame.content_hash
@@ -185,11 +187,28 @@ impl Engine {
             }
         }
 
-        if let Some(png) = frame.snapshot_png.take() {
-            if self.config.capture.keep_snapshots {
-                match self.snapshots.put(&png) {
+        if self.config.capture.keep_snapshots {
+            // One image per distinct observation per quarter of an hour. A game
+            // or a video changes pixels constantly while app/window/text stay
+            // the same; a fresh file for every return to that window is noise.
+            let reuse = self.db.snapshot_for_hash(
+                &frame.content_hash,
+                frame.captured_at - Duration::minutes(15),
+                frame.captured_at,
+            )?;
+            if let Some(path) = reuse {
+                frame.snapshot_png = None;
+                frame.snapshot_path = Some(path);
+            } else if let Some(image) = frame.snapshot_png.take() {
+                match self.snapshots.put(&image) {
                     Ok(rel) => frame.snapshot_path = Some(rel),
                     Err(err) => tracing::warn!("snapshot store failed: {err}"),
+                }
+            } else if frame.snapshot_reuse {
+                // The screen only moved by a cursor blink or a clock digit; point
+                // at the previous file instead of storing a near-duplicate.
+                if let Some(last) = &last {
+                    frame.snapshot_path = last.snapshot_path.clone();
                 }
             }
         }
@@ -530,6 +549,9 @@ impl Engine {
             interval_secs: cfg.capture.interval_secs,
             idle_interval_secs: cfg.capture.idle_interval_secs,
             keep_snapshots: cfg.capture.keep_snapshots,
+            snapshot_max_width: cfg.capture.snapshot_max_width,
+            snapshot_format: cfg.capture.snapshot_format.clone(),
+            snapshot_quality: cfg.capture.snapshot_quality,
             allow_ocr: cfg.capture.allow_ocr,
             excluded_apps: cfg.capture.excluded_apps.clone(),
             excluded_url_patterns: cfg.capture.excluded_url_patterns.clone(),
@@ -577,6 +599,21 @@ impl Engine {
         }
         if let Some(v) = patch.keep_snapshots {
             cfg.capture.keep_snapshots = v;
+            restart = true;
+        }
+        if let Some(v) = patch.snapshot_max_width {
+            cfg.capture.snapshot_max_width = v.min(8192);
+            restart = true;
+        }
+        if let Some(v) = patch.snapshot_format {
+            let v = v.trim().to_lowercase();
+            if matches!(v.as_str(), "jpeg" | "jpg" | "png" | "webp") {
+                cfg.capture.snapshot_format = if v == "jpg" { "jpeg".into() } else { v };
+                restart = true;
+            }
+        }
+        if let Some(v) = patch.snapshot_quality {
+            cfg.capture.snapshot_quality = v.clamp(60, 95);
             restart = true;
         }
         if let Some(v) = patch.allow_ocr {

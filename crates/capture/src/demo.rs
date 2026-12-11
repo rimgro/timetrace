@@ -111,6 +111,7 @@ fn sample(at: DateTime<Utc>, ep: &Episode) -> CaptureSample {
         ],
         snapshot_png: None,
         snapshot_path: None,
+        snapshot_reuse: false,
         content_hash: String::new(),
         simhash: 0,
         idle: false,

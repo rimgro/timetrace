@@ -219,6 +219,10 @@ pub fn repair_user(
         "window": pack.window,
         "observedIntervals": pack.observed_intervals(),
         "gaps": pack.gaps,
+        // A repair without the evidence turns missing intervals into guesses
+        // ("no data"), so keep the same frames the first round saw.
+        "frames": pack.frames,
+        "observedMinutes": pack.observed_minutes,
     })
     .to_string()
 }
@@ -308,22 +312,44 @@ pub fn build_cards(
 }
 
 fn active_minutes(pack: &EvidencePack, start: DateTime<Utc>, end: DateTime<Utc>) -> u32 {
-    let inside: Vec<DateTime<Utc>> = pack
+    let frames: Vec<_> = pack
         .frames
         .iter()
-        .map(|f| f.at)
-        .filter(|t| *t >= start && *t <= end)
+        .filter(|f| f.at <= end && f.until.unwrap_or(f.at) >= start)
         .collect();
-    if inside.len() < 2 {
-        return 1;
-    }
-    let mut minutes = 0i64;
-    for pair in inside.windows(2) {
-        let d = (pair[1] - pair[0]).num_minutes();
-        if d <= GAP_MINUTES {
-            minutes += d;
+    let mut intervals: Vec<(DateTime<Utc>, DateTime<Utc>)> = Vec::new();
+    // A collapsed run is continuous by definition; count the whole `until` span.
+    for frame in &frames {
+        let from = frame.at.max(start);
+        let to = frame.until.unwrap_or(frame.at).min(end);
+        if to > from {
+            intervals.push((from, to));
         }
     }
+    // Dense consecutive observations: assume the screen stayed until the next one.
+    for pair in frames.windows(2) {
+        let from = pair[0].at.max(start);
+        let to = pair[1].at.min(end);
+        if to > from && to - from <= Duration::minutes(GAP_MINUTES) {
+            intervals.push((from, to));
+        }
+    }
+    if intervals.is_empty() {
+        return 1;
+    }
+    intervals.sort_by_key(|(from, _)| *from);
+    let mut minutes = 0i64;
+    let (mut current_from, mut current_to) = intervals[0];
+    for (from, to) in intervals.into_iter().skip(1) {
+        if from <= current_to {
+            current_to = current_to.max(to);
+        } else {
+            minutes += (current_to - current_from).num_minutes();
+            current_from = from;
+            current_to = to;
+        }
+    }
+    minutes += (current_to - current_from).num_minutes();
     if minutes <= 0 {
         ((end - start).num_minutes()).clamp(1, 60) as u32
     } else {
@@ -350,6 +376,7 @@ mod tests {
             keys: 0,
             idle: false,
             repeats: 0,
+            until: None,
         }
     }
 
@@ -448,6 +475,24 @@ mod tests {
             util::ts(t0 + Duration::minutes(5))
         );
         assert_eq!(parse_cards(&raw).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn repair_prompt_keeps_the_evidence() {
+        let t0 = Utc.with_ymd_and_hms(2026, 3, 1, 10, 0, 0).unwrap();
+        let user = repair_user(&pack(t0), "{}", &[], &cats());
+        assert!(user.contains("\"frames\""));
+        assert!(user.contains("Code"));
+    }
+
+    #[test]
+    fn active_minutes_counts_dense_frames_and_collapsed_runs() {
+        let t0 = Utc.with_ymd_and_hms(2026, 3, 1, 10, 0, 0).unwrap();
+        let mut p = pack(t0);
+        assert_eq!(active_minutes(&p, t0, t0 + Duration::minutes(15)), 10);
+        p.frames.truncate(1);
+        p.frames[0].until = Some(t0 + Duration::minutes(7));
+        assert_eq!(active_minutes(&p, t0, t0 + Duration::minutes(15)), 7);
     }
 
     #[test]

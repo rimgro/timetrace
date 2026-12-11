@@ -10,10 +10,23 @@ description = "Platform capture backends for Timetrace"
 timetrace-core.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+webp = "0.3"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+active-win-pos-rs = "0.11"
+uiautomation = { version = "0.25", features = ["pattern"] }
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_StationsAndDesktops",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
+xcap = "0.9"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 accessibility = "0.2"

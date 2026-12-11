@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use genai::adapter::AdapterKind;
 use genai::chat::{ChatMessage, ChatOptions, ChatRequest, ChatResponseFormat, JsonSpec};
 use genai::resolver::{AuthData, Endpoint, ServiceTargetResolver};
-use genai::{Client, ServiceTarget};
+use genai::{Client, Headers, ServiceTarget};
 
 use super::{LlmClient, LlmRequest, LlmResponse};
 use crate::config::Config;
@@ -17,6 +17,9 @@ pub struct GenaiLlm {
     model: String,
     ready: bool,
     detail: String,
+    /// OpenCode Go routes requests by session. Without this header the gateway
+    /// rejects otherwise valid chat calls (`MissingSessionID`).
+    session_id: Option<String>,
 }
 
 impl GenaiLlm {
@@ -55,11 +58,14 @@ impl GenaiLlm {
             builder
         };
         let client = builder.build().map_err(|e| e.to_string())?;
+        let session_id = (namespace == "opencode_go" || namespace == "opencode")
+            .then(|| uuid::Uuid::now_v7().to_string());
         Ok(Self {
             client,
             model,
             ready: true,
             detail: String::new(),
+            session_id,
         })
     }
 
@@ -91,6 +97,10 @@ impl LlmClient for GenaiLlm {
         let mut options = ChatOptions::default()
             .with_temperature(req.temperature)
             .with_max_tokens(req.max_tokens);
+        if let Some(session) = &self.session_id {
+            options =
+                options.with_extra_headers(Headers::from(("x-opencode-session", session.as_str())));
+        }
         if let Some(schema) = req.schema.clone() {
             let spec = JsonSpec::new(sanitize_name(&req.schema_name), schema)
                 .with_description("Structured journal output");

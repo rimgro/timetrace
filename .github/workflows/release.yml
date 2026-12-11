@@ -1,0 +1,377 @@
+name: Release
+
+# One workflow publishes a release. It runs when a `v*` tag is pushed, when a
+# merged pull request carries a `release:*` label, or by hand from the Actions
+# tab. It bumps the version files, tags the commit, builds the macOS universal
+# app and the Windows folder, checksums both archives and creates the GitHub
+# release the in-app updater reads.
+#
+# Labels on a merged PR (the highest wins):
+#   release:major  0.2.0 -> 1.0.0
+#   release:minor  0.2.0 -> 0.3.0
+#   release:patch  0.2.0 -> 0.2.1
+#
+# See docs/releasing.md.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish, e.g. 0.2.0 (empty = bump patch)"
+        required: false
+        default: ""
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  MACOSX_DEPLOYMENT_TARGET: "13.0"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    if: >-
+      github.event_name == 'push' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.merged == true &&
+       contains(join(github.event.pull_request.labels.*.name, ','), 'release:'))
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'push' && github.ref || 'main' }}
+          fetch-depth: 0
+
+      - name: Work out the version
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          set -euo pipefail
+          version=""
+          commit=false
+
+          case "$EVENT" in
+            push)
+              # The tag is the source of truth; the checkout must already say so.
+              version="${GITHUB_REF_NAME#v}"
+              python3 scripts/release.py set "$version"
+              if ! git diff --quiet -- Cargo.toml crates/launcher/Cargo.toml apps/desktop/Cargo.toml; then
+                echo "::error::tag $GITHUB_REF_NAME does not match the manifests. Run 'scripts/release.py set $version', commit, and tag again."
+                git diff --stat
+                exit 1
+              fi
+              ;;
+            workflow_dispatch)
+              if [ -n "$INPUT_VERSION" ]; then
+                version="${INPUT_VERSION#v}"
+                python3 scripts/release.py set "$version" >/dev/null
+                echo "$version"
+              else
+                version=$(python3 scripts/release.py bump patch)
+              fi
+              commit=true
+              ;;
+            pull_request)
+              level=patch
+              case ",$PR_LABELS," in
+                *",release:major,"*) level=major ;;
+                *",release:minor,"*) level=minor ;;
+              esac
+              version=$(python3 scripts/release.py bump "$level")
+              commit=true
+              ;;
+            *)
+              echo "::error::this event cannot publish a release"
+              exit 1
+              ;;
+          esac
+
+          if ! printf '%s' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::not a semver version: $version"
+            exit 1
+          fi
+
+          prerelease=false
+          case "$version" in
+            *-*) prerelease=true ;;
+          esac
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Commit, tag and push
+        id: publish_tag
+        if: steps.version.outputs.commit == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # release.py already wrote every version file.
+          git add Cargo.toml crates/launcher/Cargo.toml apps/desktop/Cargo.toml \
+                  Cargo.lock apps/desktop/Cargo.lock packaging/macos/Info.plist
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): $TAG"
+            pushed=false
+            for attempt in 1 2 3; do
+              git fetch origin main
+              if ! git rebase origin/main; then
+                git rebase --abort || true
+                sleep 2
+                continue
+              fi
+              if git push origin HEAD:main; then
+                pushed=true
+                break
+              fi
+              sleep 3
+            done
+            [ "$pushed" = true ] || { echo "::error::could not push the release commit"; exit 1; }
+          fi
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            existing=$(git rev-parse "$TAG")
+            head=$(git rev-parse HEAD)
+            if [ "$existing" != "$head" ]; then
+              echo "::error::tag $TAG already exists at ${existing:0:12}, not at the release commit ${head:0:12}"
+              exit 1
+            fi
+            echo "$TAG already exists at $(git rev-parse --short "$TAG")"
+          else
+            git tag "$TAG"
+            git push origin "$TAG"
+          fi
+
+  macos:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+          - target: x86_64-apple-darwin
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            apps/desktop -> target
+          key: ${{ matrix.target }}
+      - name: Build engine and launcher
+        run: cargo build --release --target ${{ matrix.target }} -p timetrace-daemon -p timetrace-launcher
+      - name: Build desktop client
+        working-directory: apps/desktop
+        run: cargo build --release --target ${{ matrix.target }}
+      - name: Stage binaries
+        run: |
+          mkdir -p stage
+          cp "target/${{ matrix.target }}/release/timetrace" stage/timetrace
+          cp "target/${{ matrix.target }}/release/timetrace-launcher" stage/timetrace-launcher
+          cp "apps/desktop/target/${{ matrix.target }}/release/timetrace-desktop" stage/timetrace-desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: timetrace-${{ matrix.target }}
+          path: stage/*
+          if-no-files-found: error
+
+  macos-bundle:
+    needs: [prepare, macos]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: timetrace-*
+          merge-multiple: false
+
+      - name: Assemble Timetrace.app
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          APP="dist/Timetrace.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          # macOS volumes are case-insensitive: the engine must not be called
+          # `timetrace` next to the `Timetrace` launcher, or one overwrites the other.
+          lipo -create \
+            artifacts/timetrace-aarch64-apple-darwin/timetrace \
+            artifacts/timetrace-x86_64-apple-darwin/timetrace \
+            -output "$APP/Contents/MacOS/timetrace-engine"
+          lipo -create \
+            artifacts/timetrace-aarch64-apple-darwin/timetrace-desktop \
+            artifacts/timetrace-x86_64-apple-darwin/timetrace-desktop \
+            -output "$APP/Contents/MacOS/timetrace-desktop"
+          lipo -create \
+            artifacts/timetrace-aarch64-apple-darwin/timetrace-launcher \
+            artifacts/timetrace-x86_64-apple-darwin/timetrace-launcher \
+            -output "$APP/Contents/MacOS/Timetrace"
+          cp packaging/macos/Info.plist "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${VERSION%%-*}" "$APP/Contents/Info.plist"
+          chmod +x "$APP/Contents/MacOS/Timetrace" "$APP/Contents/MacOS/timetrace-engine" "$APP/Contents/MacOS/timetrace-desktop"
+          lipo -info "$APP/Contents/MacOS/Timetrace" "$APP/Contents/MacOS/timetrace-engine" "$APP/Contents/MacOS/timetrace-desktop"
+          file "$APP/Contents/MacOS/Timetrace" "$APP/Contents/MacOS/timetrace-engine" "$APP/Contents/MacOS/timetrace-desktop"
+          plutil -lint "$APP/Contents/Info.plist"
+
+      - name: Smoke test bundled engine
+        run: |
+          set -euo pipefail
+          BIN=dist/Timetrace.app/Contents/MacOS/timetrace-engine
+          "$BIN" --data-dir "$PWD/smoke-data" doctor
+          "$BIN" --data-dir "$PWD/smoke-data" demo
+          "$BIN" --data-dir "$PWD/smoke-data" run --no-capture >smoke-daemon.log 2>&1 &
+          DAEMON=$!
+          trap 'kill $DAEMON 2>/dev/null || true' EXIT
+          for i in $(seq 1 100); do
+            if curl -fsS http://127.0.0.1:7788/health | grep -q '"service":"timetrace"'; then break; fi
+            sleep 0.2
+          done
+          curl -fsS http://127.0.0.1:7788/health
+          curl -fsS "http://127.0.0.1:7788/v1/status"
+          curl -fsS "http://127.0.0.1:7788/v1/journal/day?day=$(date +%F)" | head -c 500
+          echo
+
+      - name: Sign without breaking the TCC grants
+        run: |
+          set -euo pipefail
+          # TCC stores the designated requirement. An ad-hoc signature's default
+          # requirement is the build's cdhash, so a plain `codesign --deep --sign -`
+          # would invalidate Accessibility and Screen Recording on every update.
+          # Identifier-based requirements stay the same across builds, which is
+          # what makes the in-app updater keep the user's permissions.
+          APP=dist/Timetrace.app
+          codesign --force --sign - --identifier com.rimgro.timetrace.engine \
+            --requirements '=designated => identifier "com.rimgro.timetrace.engine"' \
+            "$APP/Contents/MacOS/timetrace-engine"
+          codesign --force --sign - --identifier com.rimgro.timetrace.desktop \
+            --requirements '=designated => identifier "com.rimgro.timetrace.desktop"' \
+            "$APP/Contents/MacOS/timetrace-desktop"
+          codesign --force --sign - --identifier com.rimgro.timetrace \
+            --requirements '=designated => identifier "com.rimgro.timetrace"' \
+            "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+
+      - name: Zip the app
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent dist/Timetrace.app \
+            dist/Timetrace-macOS-universal.zip
+          shasum -a 256 dist/Timetrace-macOS-universal.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: dist/Timetrace-macOS-universal.zip
+          if-no-files-found: error
+
+  windows:
+    needs: [prepare]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            apps/desktop -> target
+          key: windows-x86_64
+      - name: Build engine and launcher
+        run: cargo build --release -p timetrace-daemon -p timetrace-launcher
+      - name: Build desktop client
+        working-directory: apps/desktop
+        run: cargo build --release
+      - name: Stage and zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path stage, dist | Out-Null
+          Copy-Item target/release/timetrace.exe stage/timetrace-engine.exe
+          Copy-Item target/release/timetrace-launcher.exe stage/Timetrace.exe
+          Copy-Item apps/desktop/target/release/timetrace-desktop.exe stage/timetrace-desktop.exe
+          Copy-Item packaging/windows/install.ps1 stage/install.ps1
+          Copy-Item README.md stage/README.md
+          Compress-Archive -Path stage/* -DestinationPath dist/Timetrace-Windows-x86_64.zip -Force
+          Get-ChildItem dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist/Timetrace-Windows-x86_64.zip
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, macos-bundle, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: release-*
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          ls -lh
+          sha256sum Timetrace-macOS-universal.zip Timetrace-Windows-x86_64.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          extra=""
+          if [ "$PRERELEASE" = true ]; then extra="--prerelease"; fi
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$REPO" --clobber \
+              dist/Timetrace-macOS-universal.zip \
+              dist/Timetrace-Windows-x86_64.zip \
+              dist/SHA256SUMS.txt
+          else
+            gh release create "$TAG" --repo "$REPO" --verify-tag $extra \
+              --title "Timetrace $VERSION" --generate-notes \
+              dist/Timetrace-macOS-universal.zip \
+              dist/Timetrace-Windows-x86_64.zip \
+              dist/SHA256SUMS.txt
+          fi

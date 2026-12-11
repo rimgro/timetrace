@@ -49,6 +49,13 @@ pub struct CaptureConfig {
     /// lock screen has no useful context and only makes the snapshot store grow.
     pub record_while_locked: bool,
     pub keep_snapshots: bool,
+    /// Downscale stored screenshots so their width does not exceed this many
+    /// pixels. `0` keeps the display's native resolution.
+    pub snapshot_max_width: u32,
+    /// `webp` (default, smallest), `jpeg`, or `png` (lossless).
+    pub snapshot_format: String,
+    /// Encoder quality, 60–95. Ignored by the lossless PNG format.
+    pub snapshot_quality: u8,
     pub allow_ocr: bool,
     pub ocr_languages: Vec<String>,
     pub max_text_chars: usize,
@@ -123,12 +130,15 @@ impl Default for CaptureConfig {
         Self {
             enabled: true,
             interval_secs: 20,
-            idle_interval_secs: 120,
+            idle_interval_secs: 300,
             paused: false,
             dedupe_hamming: 6,
             visual_change_threshold: 6,
             record_while_locked: false,
             keep_snapshots: true,
+            snapshot_max_width: 1600,
+            snapshot_format: "webp".into(),
+            snapshot_quality: 80,
             allow_ocr: true,
             ocr_languages: vec!["eng".into(), "rus".into()],
             max_text_chars: 12_000,
@@ -163,7 +173,7 @@ impl Default for LlmConfig {
             api_key: None,
             base_url: None,
             temperature: 0.2,
-            max_tokens: 4096,
+            max_tokens: 8192,
         }
     }
 }
@@ -180,6 +190,17 @@ impl Default for RetentionConfig {
 pub fn default_data_dir() -> PathBuf {
     if let Ok(dir) = std::env::var("TIMETRACE_DATA_DIR") {
         return PathBuf::from(dir);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        // Windows has no HOME; LOCALAPPDATA is the per-user, non-roaming place
+        // for local databases and snapshots.
+        if let Ok(dir) = std::env::var("LOCALAPPDATA") {
+            return PathBuf::from(dir).join("Timetrace");
+        }
+        if let Ok(dir) = std::env::var("USERPROFILE") {
+            return PathBuf::from(dir).join("Timetrace");
+        }
     }
     let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
     PathBuf::from(home).join(".timetrace")

@@ -7,7 +7,7 @@ use tokio::time::MissedTickBehavior;
 use tracing_subscriber::EnvFilter;
 
 use timetrace_core::config::{self, Config};
-use timetrace_core::journal::worker::run_day;
+use timetrace_core::journal::worker::{run_day, run_range};
 use timetrace_core::model::{CaptureSample, CaptureTrigger, Frame};
 use timetrace_core::runtime::Engine;
 use timetrace_core::util;
@@ -29,7 +29,7 @@ struct Cli {
 enum Cmd {
     /// Capture, run the journal worker and serve the API (default).
     Run {
-        /// Capture backend: `mock` or `macos` (defaults to macos on macOS).
+        /// Capture backend: `mock`, `macos` (macOS) or `windows` (Windows).
         #[arg(long)]
         capture: Option<String>,
         /// Do not run the capture loop (API + journal only).
@@ -38,7 +38,7 @@ enum Cmd {
     },
     /// Take one capture and store it.
     Capture {
-        /// Capture backend: `mock` or `macos` (defaults to macos on macOS).
+        /// Capture backend: `mock`, `macos` (macOS) or `windows` (Windows).
         #[arg(long)]
         backend: Option<String>,
     },
@@ -65,6 +65,38 @@ enum Cmd {
         #[arg(default_value = "opencode_go")]
         provider: String,
     },
+    /// Replay a hand-written scenario through the real pipeline.
+    Scenario {
+        /// Scenario JSON file.
+        file: PathBuf,
+        /// Remove the existing database and snapshots in the data directory first.
+        #[arg(long)]
+        fresh: bool,
+        /// LLM provider override: `mock`, `genai`, `none`.
+        #[arg(long)]
+        llm: Option<String>,
+        /// Model override, for example `opencode_go::deepseek-v4.1-flash`.
+        #[arg(long)]
+        model: Option<String>,
+        /// Day for `HH:MM` segment times (YYYY-MM-DD).
+        #[arg(long)]
+        day: Option<String>,
+        /// Window size override, in minutes.
+        #[arg(long)]
+        window_minutes: Option<i64>,
+        /// Process only windows starting at or after this HH:MM / RFC3339 time.
+        #[arg(long)]
+        from: Option<String>,
+        /// Process only windows ending at or before this HH:MM / RFC3339 time.
+        #[arg(long)]
+        to: Option<String>,
+        /// Skip the second text pass.
+        #[arg(long)]
+        no_text_pass: bool,
+        /// Write the experiment report here instead of stdout.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Print configuration, paths and readiness.
     Doctor,
 }
@@ -78,6 +110,7 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let cli = Cli::parse();
+    timetrace_capture::init_process();
     let mut config = match &cli.config {
         Some(path) => config::load_from(path)?,
         None => Config::load_or_create(cli.data_dir.clone())?,
@@ -100,6 +133,33 @@ async fn main() -> anyhow::Result<()> {
         Cmd::Recap { day } => recap(config, day).await,
         Cmd::Demo { day, llm } => demo(config, day, llm).await,
         Cmd::Models { provider } => models(provider).await,
+        Cmd::Scenario {
+            file,
+            fresh,
+            llm,
+            model,
+            day,
+            window_minutes,
+            from,
+            to,
+            no_text_pass,
+            out,
+        } => {
+            scenario(
+                config,
+                file,
+                fresh,
+                llm,
+                model,
+                day,
+                window_minutes,
+                from,
+                to,
+                no_text_pass,
+                out,
+            )
+            .await
+        }
         Cmd::Doctor => doctor(config),
     }
 }
@@ -108,6 +168,8 @@ fn default_backend(value: Option<String>) -> String {
     value.unwrap_or_else(|| {
         if cfg!(target_os = "macos") {
             "macos".into()
+        } else if cfg!(target_os = "windows") {
+            "windows".into()
         } else {
             "mock".into()
         }
@@ -158,6 +220,11 @@ async fn run(config: Config, capture: String, no_capture: bool) -> anyhow::Resul
             screen_recording,
         });
     }
+    #[cfg(target_os = "windows")]
+    engine.set_permissions(timetrace_core::model::Permissions {
+        accessibility: true,
+        screen_recording: true,
+    });
     let addr = engine.config.api.bind.clone();
     tracing::info!(
         "timetrace {} — data {}, model {}, capture {}",
@@ -344,7 +411,7 @@ async fn run(config: Config, capture: String, no_capture: bool) -> anyhow::Resul
     let permission_task = tokio::spawn(async move {});
 
     // Screen lock state, so the day calendar can mark locked stretches.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     let lock_task = {
         let engine = engine.clone();
         tokio::spawn(async move {
@@ -352,7 +419,11 @@ async fn run(config: Config, capture: String, no_capture: bool) -> anyhow::Resul
             let mut last = None;
             loop {
                 ticker.tick().await;
-                if let Some(locked) = timetrace_capture::macos::screen_locked() {
+                #[cfg(target_os = "macos")]
+                let locked = timetrace_capture::macos::screen_locked();
+                #[cfg(target_os = "windows")]
+                let locked = timetrace_capture::windows::screen_locked();
+                if let Some(locked) = locked {
                     if last != Some(locked) {
                         engine.record_event(
                             if locked {
@@ -368,7 +439,7 @@ async fn run(config: Config, capture: String, no_capture: bool) -> anyhow::Resul
             }
         })
     };
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let lock_task = tokio::spawn(async move {});
 
     // Retention once an hour.
@@ -487,6 +558,135 @@ async fn demo(config: Config, day: Option<String>, llm: String) -> anyhow::Resul
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
+async fn scenario(
+    mut config: Config,
+    file: PathBuf,
+    fresh: bool,
+    llm: Option<String>,
+    model: Option<String>,
+    day: Option<String>,
+    window_minutes: Option<i64>,
+    from: Option<String>,
+    to: Option<String>,
+    no_text_pass: bool,
+    out: Option<PathBuf>,
+) -> anyhow::Result<()> {
+    if let Some(provider) = llm {
+        config.llm.provider = provider;
+    }
+    if let Some(model) = model {
+        config.llm.model = model;
+    }
+    if let Some(minutes) = window_minutes {
+        config.journal.window_minutes = minutes.max(1);
+    }
+    if no_text_pass {
+        config.journal.text_pass = false;
+    }
+    // A scenario is a replay, not a live capture: it must not be filtered by
+    // the pause switch even when the machine is paused.
+    config.capture.enabled = true;
+    config.capture.paused = false;
+
+    let scenario = timetrace_capture::scenario::Scenario::load(&file)?;
+    let day = match day {
+        Some(d) => NaiveDate::parse_from_str(&d, "%Y-%m-%d")?,
+        None => scenario
+            .day
+            .ok_or_else(|| anyhow::anyhow!("scenario has no day; pass --day YYYY-MM-DD"))?,
+    };
+
+    if fresh {
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", config.db_path().display()));
+        }
+        let _ = std::fs::remove_dir_all(config.snapshots_dir());
+    }
+    std::fs::create_dir_all(config.data_dir.join("data"))?;
+    config.save()?;
+
+    let engine = Engine::open(config)?;
+    let base_dir = file.parent().unwrap_or_else(|| std::path::Path::new("."));
+    let samples = scenario.samples(Some(day), base_dir)?;
+    let mut stored = 0usize;
+    for sample in samples {
+        if engine.ingest(sample)?.is_some() {
+            stored += 1;
+        }
+    }
+    println!(
+        "scenario {}: seeded {stored} frames for {day} ({})",
+        scenario.name, scenario.description
+    );
+
+    let (scenario_start, scenario_end) = scenario.bounds(Some(day))?;
+    let range_start = match &from {
+        Some(value) => scenario.moment(value, Some(day))?,
+        None => scenario_start,
+    };
+    let range_end = match &to {
+        Some(value) => scenario.moment(value, Some(day))?,
+        None => scenario_end,
+    };
+    if range_end <= range_start {
+        anyhow::bail!("--to must be after --from");
+    }
+    let full_scenario = from.is_none() && to.is_none();
+    let cards = run_range(
+        &engine.db,
+        &engine.config,
+        engine.llm.clone(),
+        range_start,
+        range_end,
+    )
+    .await?;
+    let recap = if full_scenario {
+        match engine.recap(day).await {
+            Ok(recap) => Some(recap),
+            Err(err) => {
+                eprintln!("recap skipped: {err}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let journal = engine.day_journal(day)?;
+    let windows = engine.db.recent_windows(1000)?;
+    let runs = engine.db.recent_runs(1000)?;
+    let report = serde_json::json!({
+        "scenario": scenario.name,
+        "description": scenario.description,
+        "day": day.to_string(),
+        "provider": engine.config.llm.provider,
+        "model": engine.llm.model(),
+        "windowMinutes": engine.config.journal.window_minutes,
+        "textPass": engine.config.journal.text_pass,
+        "range": { "from": util::ts(range_start), "to": util::ts(range_end) },
+        "frames": engine.db.frame_count()?,
+        "stored": stored,
+        "generatedCards": cards,
+        "journal": journal,
+        "recap": recap,
+        "meetings": engine.meetings(day)?,
+        "windows": windows,
+        "runs": runs,
+    });
+    let text = serde_json::to_string_pretty(&report)?;
+    match out {
+        Some(path) => {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(&path, text)?;
+            println!("report: {}", path.display());
+        }
+        None => println!("{text}"),
+    }
+    Ok(())
+}
+
 fn store_sample(engine: &Engine, sample: CaptureSample) -> Option<Frame> {
     let mut f = sample.frame;
     f.seal();
@@ -567,7 +767,22 @@ fn doctor(config: Config) -> anyhow::Result<()> {
         );
         println!("capture    : macos (xcap + AX text + OCR fallback)");
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        println!("capture    : windows (xcap + UI Automation text + OCR fallback)");
+        let ocr = std::process::Command::new("tesseract")
+            .arg("--version")
+            .output();
+        println!(
+            "tesseract  : {}",
+            if ocr.map(|o| o.status.success()).unwrap_or(false) {
+                "ok"
+            } else {
+                "missing (OCR disabled)"
+            }
+        );
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         println!("capture    : mock only on this platform");
     }
