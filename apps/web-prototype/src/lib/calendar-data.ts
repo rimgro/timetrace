@@ -34,7 +34,7 @@ export function durationStats(blocks: Block[], today: boolean) {
     .filter(cat => cat.id !== 'idle' && cat.minutes > 0)
   const active = categories.reduce((n, c) => n + c.minutes, 0)
   const idle = totals.get('idle') ?? 0
-  const gap = blocks.length ? blocks.at(-1)!.endMin - blocks[0].startMin - active - idle - locked : 0
+  const gap = blocks.length ? Math.max(0, blocks.at(-1)!.endMin - blocks[0].startMin - active - idle - locked) : 0
   return { categories, active, idle, locked, gap }
 }
 
@@ -58,10 +58,10 @@ export function readEdits(): Edits {
     for (const [key, item] of Object.entries(saved)) {
       if (!item || typeof item !== 'object') continue
       const value = item as Edit, edit: Edit = {}
-      if (typeof value.title === 'string' && value.title.trim()) edit.title = value.title
+      if (typeof value.title === 'string' && value.title.trim()) edit.title = value.title.trim()
       if (typeof value.locked === 'boolean') edit.locked = value.locked
       if (value.category && Object.hasOwn(CATEGORIES, value.category)) edit.category = value.category
-      result[key] = edit
+      if (Object.keys(edit).length) result[key] = edit
     }
     return result
   } catch {

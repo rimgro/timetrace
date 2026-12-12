@@ -21,6 +21,7 @@ export default function VariantTimeline({ selectedId, onSelect, query, onClear }
   const panelButton = useRef<HTMLButtonElement>(null)
   const drag = useRef<{ id: number; y: number; start: number } | null>(null)
   const suppressClick = useRef(false)
+  const pointerType = useRef('mouse')
   const [height, setHeight] = useState(800)
   const [view, setView] = useState<{ scale: number; pan: number } | null>(null)
   const [dayOff, setDayOff] = useState(0)
@@ -38,7 +39,11 @@ export default function VariantTimeline({ selectedId, onSelect, query, onClear }
   })), [dayOff, edits])
   const index = blocks.findIndex(b => b.id === selectedId || b.cards.some(c => c.id === selectedId))
   const selected = blocks[index]
-  const showPanel = !!selected || (compact ? sheetOpen : panelOpen)
+  // Compact layout shows the inspector as a modal sheet: opening it on a mouse
+  // click makes the background inert and double-click zoom unreachable, so a
+  // mouse click only selects. Touch taps, keyboard Enter and the panel button
+  // open the sheet.
+  const showPanel = compact ? sheetOpen : (!!selected || panelOpen)
   const rowMin = rowHeightFor(blocks, height)
   const minScale = useMemo(() => fitDay(blocks, height, rowMin), [blocks, height, rowMin])
   const scale = Math.max(view?.scale ?? 0, minScale)
@@ -92,7 +97,7 @@ export default function VariantTimeline({ selectedId, onSelect, query, onClear }
     })
   }
   const wheel = useRef(zoom)
-  wheel.current = zoom
+  useEffect(() => { wheel.current = zoom })
   useEffect(() => {
     const el = viewport.current!
     const handle = (event: WheelEvent) => {
@@ -201,7 +206,7 @@ export default function VariantTimeline({ selectedId, onSelect, query, onClear }
         ) : <span>{blocks.length} {blocks.length === 1 ? 'блок' : blocks.length > 1 && blocks.length < 5 ? 'блока' : 'блоков'}</span>}
       </div>
       {selected ? (
-        <DayInspector block={selected} update={update} stored={stored}
+        <DayInspector block={selected} update={update} stored={stored} onFocus={() => focusBlock(selected)}
           previous={index > 0 ? () => select(blocks[index - 1]) : undefined}
           next={index < blocks.length - 1 ? () => select(blocks[index + 1]) : undefined} />
       ) : (
@@ -323,8 +328,12 @@ export default function VariantTimeline({ selectedId, onSelect, query, onClear }
                   <button type="button" key={b.id} data-block={b.id} aria-description={label} title={label}
                     aria-pressed={selected?.id === b.id}
                     className={cn('tt-block', !matches(b) && 'tt-muted', b.state === 'provisional' && 'tt-draft')}
-                    style={{ top, height: h - 4, '--category': CATEGORIES[b.category].color } as React.CSSProperties}
-                    onClick={() => select(b)} onFocus={e => {
+                    style={{ top, height: Math.max(0, h - 4), '--category': CATEGORIES[b.category].color } as React.CSSProperties}
+                    onPointerDown={e => { pointerType.current = e.pointerType }}
+                    onClick={e => {
+                      select(b)
+                      if (compact && (e.detail === 0 || pointerType.current === 'touch')) setSheetOpen(true)
+                    }} onFocus={e => {
                       if (e.currentTarget.matches(':focus-visible')) reveal(b.id)
                     }}
                     onDoubleClick={() => focusBlock(b)}>

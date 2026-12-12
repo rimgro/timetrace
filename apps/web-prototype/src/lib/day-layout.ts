@@ -15,6 +15,12 @@ export function rowHeightFor(blocks: Block[], height: number) {
 
 // Small blocks need a hit target even at "whole day". The ruler, zoom anchor,
 // lock bands and "now" marker all use the same piecewise-linear mapping.
+//
+// Precondition: blocks are sorted by startMin, non-overlapping, and every
+// endMin > startMin (as produced by mergeBlocks in data.ts). Overlapping,
+// zero-length or unsorted input still lays out sequentially with monotonic
+// tops and non-negative heights, but top/height then no longer match
+// yAt(startMin)/yAt(endMin) — callers must not rely on that.
 export function dayLayout(blocks: Block[], scale: number, rowMin = 33) {
   const start = blocks[0]?.startMin ?? 0
   const end = blocks.at(-1)?.endMin ?? start

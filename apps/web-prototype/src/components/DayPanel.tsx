@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Lock, LockOpen, Pencil, Pin, PinOff, Video, X } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Crosshair, Lock, LockOpen, Pencil, Pin, PinOff, Video, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { CATEGORIES, fmtDur, fmtMin, type Block, type CategoryId } from '@/lib/data'
@@ -73,10 +73,11 @@ export function DaySummary({ blocks, today, range, jump, category, onFilter }: {
   )
 }
 
-export function DayInspector({ block, update, stored, previous, next }: {
+export function DayInspector({ block, update, stored, onFocus, previous, next }: {
   block: Block
   update: (edit: Edit) => void
   stored: boolean | null
+  onFocus: () => void
   previous?: () => void
   next?: () => void
 }) {
@@ -136,6 +137,11 @@ export function DayInspector({ block, update, stored, previous, next }: {
           {block.locked ? 'Открепить блок' : 'Закрепить блок'}
           {block.locked ? <PinOff className="size-4" /> : <Pin className="text-muted-foreground size-4" />}
         </button>
+        <button type="button" onClick={onFocus}
+          className="flex cursor-pointer items-center justify-between gap-2 py-1 text-left">
+          Показать на шкале времени
+          <Crosshair className="text-muted-foreground size-4" />
+        </button>
         {stored !== null && <p role="status" className="text-muted-foreground text-xs">{stored ? 'Сохранено в этом браузере' : 'Только до перезагрузки: хранилище недоступно'}</p>}
       </section>
       <section>
@@ -144,7 +150,7 @@ export function DayInspector({ block, update, stored, previous, next }: {
           {slots(block).map(card => (
             <li key={card.id} className="grid gap-1">
               <p className="text-muted-foreground text-xs tabular-nums">{card.start}–{card.end}</p>
-              {card.facts.map(fact => <p key={fact} className="[overflow-wrap:anywhere]">{fact}</p>)}
+              {card.facts.map((fact, i) => <p key={i} className="[overflow-wrap:anywhere]">{fact}</p>)}
             </li>
           ))}
         </ol>
