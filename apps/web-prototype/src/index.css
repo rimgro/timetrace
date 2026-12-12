@@ -78,3 +78,11 @@ body {
 ::selection { background: hsl(258 85% 78% / .45); }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
+
+/* Keep the day controls reachable on a laptop without changing other pages. */
+@media (max-height: 810px) {
+  .tt-nav { gap: 12px; padding-block: 12px; }
+  .tt-nav > div:last-child { gap: 12px; padding-top: 12px; }
+  .tt-nav section, .tt-nav section > div { gap: 8px; }
+  .tt-nav nav button { padding-block: 6px; }
+}

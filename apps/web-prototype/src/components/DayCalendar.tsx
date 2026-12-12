@@ -4,75 +4,55 @@ import { Button } from '@/components/ui/button'
 import { MONTHS, TODAY, dayAt, offsetOf } from '@/lib/dates'
 import { cn } from '@/lib/utils'
 
-export function DayCalendar({ offset, onPick }: { offset: number; onPick: (offset: number) => void }) {
-  const selected = dayAt(offset)
-  const [cursor, setCursor] = useState({ year: selected.getFullYear(), month: selected.getMonth() })
-
-  const daysInMonth = new Date(cursor.year, cursor.month + 1, 0).getDate()
-  const lead = (new Date(cursor.year, cursor.month, 1).getDay() + 6) % 7
-  const cells: (number | null)[] = [
-    ...Array.from({ length: lead }, () => null),
-    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
-  ]
-
-  const canGoForward =
-    cursor.year < TODAY.getFullYear() || (cursor.year === TODAY.getFullYear() && cursor.month < TODAY.getMonth())
-
-  const shiftMonth = (by: number) =>
-    setCursor((c) => {
-      const next = new Date(c.year, c.month + by, 1)
-      return { year: next.getFullYear(), month: next.getMonth() }
-    })
+export function DayCalendar({ offset, onPick, hasData }: {
+  offset: number
+  onPick: (offset: number) => void
+  hasData: (offset: number) => boolean
+}) {
+  const [cursor, setCursor] = useState(() => dayAt(offset))
+  const year = cursor.getFullYear(), month = cursor.getMonth()
+  const lead = (new Date(year, month, 1).getDay() + 6) % 7
+  const length = new Date(year, month + 1, 0).getDate()
+  const shift = (by: number) => setCursor(new Date(year, month + by, 1))
 
   return (
-    <div className="grid w-64 gap-3">
+    <div className="grid w-64 gap-2">
       <div className="flex items-center justify-between">
-        <Button variant="ghost" size="icon-sm" aria-label="Предыдущий месяц" onClick={() => shiftMonth(-1)}>
+        <Button variant="ghost" size="icon-sm" aria-label="Предыдущий месяц" onClick={() => shift(-1)}>
           <ChevronLeft />
         </Button>
-        <p className="text-sm font-medium">
-          {MONTHS[cursor.month]} {cursor.year}
-        </p>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Следующий месяц"
-          onClick={() => shiftMonth(1)}
-          disabled={!canGoForward}
-        >
+        <p aria-live="polite" className="text-sm font-semibold">{MONTHS[month]} {year}</p>
+        <Button variant="ghost" size="icon-sm" aria-label="Следующий месяц" onClick={() => shift(1)}
+          disabled={new Date(year, month + 1, 1) > TODAY}>
           <ChevronRight />
         </Button>
       </div>
-
       <div className="grid grid-cols-7 gap-1">
-        {cells.map((day, i) => {
-          if (day === null) return <span key={`pad-${i}`} />
-          const date = new Date(cursor.year, cursor.month, day)
+        {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((day) => (
+          <span key={day} className="text-muted-foreground text-center text-xs">{day}</span>
+        ))}
+        {Array.from({ length: lead }, (_, i) => <span key={-i - 1} />)}
+        {Array.from({ length }, (_, i) => {
+          const date = new Date(year, month, i + 1)
           const off = offsetOf(date)
-          const future = off > 0
-          const isSelected = off === offset
+          const selected = off === offset
           return (
-            <button
-              key={day}
-              type="button"
-              disabled={future}
-              aria-pressed={isSelected}
+            <button type="button" key={i} disabled={off > 0}
+              aria-pressed={selected} aria-current={off === 0 ? 'date' : undefined}
               aria-label={date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}
               onClick={() => onPick(off)}
               className={cn(
-                'flex h-8 cursor-pointer items-center justify-center rounded-md text-xs tabular-nums transition-colors',
-                isSelected
-                  ? 'bg-primary text-primary-foreground'
-                  : 'hover:bg-accent',
-                off === 0 && !isSelected && 'font-semibold',
-                future && 'cursor-default opacity-35 hover:bg-transparent',
+                'relative h-8 cursor-pointer rounded-md text-[13px] tabular-nums disabled:cursor-default disabled:opacity-35',
+                selected ? 'bg-primary text-primary-foreground' : 'enabled:hover:bg-accent',
               )}
             >
-              {day}
+              {i + 1}
+              {hasData(off) && <span aria-hidden className="absolute bottom-0.5 left-1/2 size-[3px] -translate-x-1/2 rounded-full bg-current" />}
             </button>
           )
         })}
       </div>
+      <Button variant="ghost" size="sm" onClick={() => onPick(0)}>Сегодня</Button>
     </div>
   )
 }

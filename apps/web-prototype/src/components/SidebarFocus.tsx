@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import type { FocusSession } from '@/lib/data'
 import { cn } from '@/lib/utils'
 
@@ -81,7 +81,9 @@ export default function SidebarFocus({
           </>
         ) : (
           <>
-            <Input
+            <Textarea
+              rows={2}
+              className="min-h-12 resize-none bg-background px-2.5 py-1.5 text-[13px] leading-[18px] shadow-none"
               value={intention}
               onChange={(e) => onIntentionChange(e.target.value)}
               placeholder="Цель сессии"
@@ -106,7 +108,7 @@ export default function SidebarFocus({
               ))}
             </div>
             <Button size="sm" onClick={() => onStart(plannedMin)} disabled={!intention.trim()}>
-              Начать
+              Начать фокус
             </Button>
           </>
         )}
