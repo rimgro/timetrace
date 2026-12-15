@@ -33,15 +33,23 @@ fn load_fixture(s: &mut AppState) {
     }
 }
 
-fn key_capture(s: &mut AppState, ev: &KeyEvent, _tx: &mut Tx) -> bool {
+fn key_capture(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.key == Key::Escape {
+        if s.picker_month.take().is_some() {
+            return true;
+        }
         if !s.multi_selected.is_empty() {
             s.clear_multi();
             return true;
         }
-        if s.selected_span.is_some() {
-            s.selected_span = None;
-            s.begin(api::Action::Load);
+        if s.selected_card.is_some() && s.title_edit_for.is_none() {
+            return false;
+        }
+        if s.selected_span.is_some() || s.selected_card.is_some() {
+            s.close_inspector();
+            return true;
+        }
+        if s.day_category.take().is_some() {
             return true;
         }
         return false;
@@ -86,6 +94,10 @@ fn key_capture(s: &mut AppState, ev: &KeyEvent, _tx: &mut Tx) -> bool {
             s.go(api::Screen::Settings);
             true
         }
+        Key::Command('7') => {
+            s.go(api::Screen::Attention);
+            true
+        }
         Key::Command('r') => {
             s.refresh();
             true
@@ -94,6 +106,7 @@ fn key_capture(s: &mut AppState, ev: &KeyEvent, _tx: &mut Tx) -> bool {
             s.search = TextEdit::new("");
             s.query.clear();
             s.go(api::Screen::Timeline);
+            tx.focus("timeline-search", false);
             true
         }
         _ => false,
@@ -157,6 +170,10 @@ fn main() {
                     s.title_edit = TextEdit::new(card.display_title());
                     s.title_edit_for = Some(card.id.clone());
                 }
+            }),
+            ("attention", |s: &mut AppState| {
+                load_fixture(s);
+                s.screen = api::Screen::Attention;
             }),
             ("week", |s: &mut AppState| {
                 load_fixture(s);

@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Prefs {
+    pub dark: bool,
     /// The window close button hides the window instead of ending the app.
     pub close_to_tray: bool,
     /// macOS: drop the Dock icon while the window is hidden in the menu bar.
@@ -24,6 +25,7 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Self {
+            dark: false,
             close_to_tray: true,
             hide_dock_icon: true,
             auto_check_updates: true,

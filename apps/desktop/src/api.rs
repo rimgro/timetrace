@@ -64,6 +64,49 @@ pub fn get_json_query<T: for<'de> Deserialize<'de>>(
     serde_json::from_str(&body).map_err(|e| format!("{path}: {e}"))
 }
 
+// The frames endpoint is newest-first and caps each page at 500. Only keep
+// the fields needed for window visits, not a day's worth of OCR and images.
+fn attention_frames(day: &str, first: Option<&str>) -> Result<Vec<Frame>, String> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Sample {
+        captured_at: String,
+        app: Option<String>,
+        window: Option<String>,
+        #[serde(default)]
+        idle: bool,
+    }
+
+    let mut frames = Vec::new();
+    let mut before = String::new();
+    loop {
+        let page: Vec<Sample> = match first {
+            Some(from) if !before.is_empty() => get_json_query(
+                "/v1/frames",
+                &[("from", from), ("to", &before), ("limit", "500")],
+            )?,
+            _ => get_json_query("/v1/frames", &[("day", day), ("limit", "500")])?,
+        };
+        let full = page.len() == 500;
+        let oldest = page
+            .last()
+            .map(|f| f.captured_at.clone())
+            .unwrap_or_default();
+        frames.extend(page.into_iter().map(|f| Frame {
+            captured_at: f.captured_at,
+            app: f.app,
+            window: f.window,
+            idle: f.idle,
+            ..Frame::default()
+        }));
+        if !full || first.is_none() || first == Some(oldest.as_str()) || oldest == before {
+            break;
+        }
+        before = oldest;
+    }
+    Ok(frames)
+}
+
 pub fn get_bytes(url: &str) -> Result<Vec<u8>, String> {
     let mut res = with_auth(ureq::get(url)).call().map_err(body_error)?;
     res.body_mut()
@@ -444,6 +487,7 @@ pub struct Snapshot {
 pub enum Screen {
     Day,
     Week,
+    Attention,
     Timeline,
     Focus,
     Meetings,
@@ -588,7 +632,7 @@ pub fn fetch(req: Request) -> Fetched {
         let focus = if req.screen == Screen::Focus {
             Some(get_json::<Focus>(&format!("{base}/v1/focus"))?)
         } else {
-            None
+            get_json::<Focus>(&format!("{base}/v1/focus")).ok()
         };
         let meetings = if req.screen == Screen::Meetings {
             Some(get_json_query::<Vec<Meeting>>(
@@ -611,6 +655,8 @@ pub fn fetch(req: Request) -> Fetched {
                 )
                 .unwrap_or_default(),
             )
+        } else if req.screen == Screen::Attention {
+            Some(attention_frames(&req.day, timeline.first_at.as_deref())?)
         } else if req.screen == Screen::Timeline {
             Some(if req.query.trim().is_empty() {
                 get_json_query::<Vec<Frame>>("/v1/frames", &[("day", &req.day), ("limit", "200")])

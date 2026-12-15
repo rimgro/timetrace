@@ -34,6 +34,14 @@ pub struct AppState {
     pub aside_w: f32,
     /// Scroll the day calendar to the first activity (or now) on the next poll.
     pub day_scroll_pending: bool,
+    jump_minute: Option<f32>,
+    pub picker_month: Option<NaiveDate>,
+    pub day_search: TextEdit,
+    pub day_query: String,
+    pub panel_hidden: bool,
+    pub day_category: Option<String>,
+    pub focus_minutes: u32,
+    pub attention: crate::ui::AttentionState,
     pub day: String,
     pub snapshot: Option<Snapshot>,
     pub loading: bool,
@@ -48,6 +56,9 @@ pub struct AppState {
     /// Day-view density. 1.0 is the default; Cmd+wheel, pinch and the toolbar
     /// buttons scale hour rows and cards without changing the data.
     pub zoom: f32,
+    pub day_offset: std::rc::Rc<std::cell::Cell<f32>>,
+    last_tick: Option<Instant>,
+    pub day_viewport: [f32; 2],
     /// Cmd-clicked cards for batch actions. A plain click clears this set.
     pub multi_selected: HashSet<String>,
     /// Where a Shift-click range starts.
@@ -88,6 +99,14 @@ impl Default for AppState {
             rail_w: crate::ui::RAIL,
             aside_w: crate::ui::ASIDE,
             day_scroll_pending: true,
+            jump_minute: None,
+            picker_month: None,
+            day_search: TextEdit::new(""),
+            day_query: String::new(),
+            panel_hidden: false,
+            day_category: None,
+            focus_minutes: 50,
+            attention: Default::default(),
             day: current_day().to_string(),
             snapshot: None,
             loading: false,
@@ -98,6 +117,9 @@ impl Default for AppState {
             title_edit: TextEdit::new(""),
             title_edit_for: None,
             zoom: 1.0,
+            day_offset: Default::default(),
+            last_tick: None,
+            day_viewport: [700.0, 640.0],
             multi_selected: HashSet::new(),
             selection_anchor: None,
             selected_span: None,
@@ -166,14 +188,26 @@ impl AppState {
     /// Changes a desktop preference and writes it to disk.
     pub fn set_pref(&mut self, change: impl FnOnce(&mut Prefs)) {
         change(&mut self.prefs);
-        self.prefs.save();
+        if !self.fixture {
+            self.prefs.save();
+        }
     }
 
     pub fn go(&mut self, screen: Screen) {
         if self.screen == screen {
             return;
         }
+        // Attention receives only lightweight visit samples; do not expose
+        // them as searchable frames while the next request is in flight.
+        if !self.fixture
+            && (screen == Screen::Attention || self.screen == Screen::Attention)
+            && let Some(snap) = self.snapshot.as_mut()
+        {
+            snap.frames = None;
+        }
         self.screen = screen;
+        self.picker_month = None;
+        self.jump_minute = None;
         self.day_scroll_pending = screen == Screen::Day;
         self.selected_card = None;
         self.selected_frame = None;
@@ -184,17 +218,28 @@ impl AppState {
     }
 
     pub fn shift_day(&mut self, delta: i64) {
-        self.day = shift_day(&self.day, delta);
-        self.day_scroll_pending = true;
-        self.selected_card = None;
-        self.selected_frame = None;
-        self.selected_span = None;
-        self.clear_multi();
-        self.begin(Action::Load);
+        self.open_day(shift_day(&self.day, delta));
     }
 
     pub fn today(&mut self) {
-        self.day = current_day().to_string();
+        self.open_day(current_day().to_string());
+    }
+
+    pub fn jump_to_minute(&mut self, minute: f32) {
+        if self.zoom <= 1.0 {
+            self.set_zoom(1.3);
+        }
+        self.jump_minute = Some(minute);
+        self.day_scroll_pending = true;
+    }
+
+    pub fn open_day(&mut self, day: String) {
+        self.day = day;
+        self.day_category = None;
+        self.jump_minute = None;
+        self.picker_month = None;
+        self.zoom = 1.0;
+        self.meeting_id = None;
         self.day_scroll_pending = true;
         self.selected_card = None;
         self.selected_frame = None;
@@ -205,6 +250,7 @@ impl AppState {
 
     pub fn select_card(&mut self, id: &str) {
         self.selected_span = None;
+        self.panel_hidden = false;
         if self.selected_card.as_deref() == Some(id) {
             return;
         }
@@ -231,10 +277,10 @@ impl AppState {
         if cmd {
             // The first Cmd-click promotes the open single card into the batch;
             // otherwise it would look like Cmd replaced the selection.
-            if let Some(active) = self.selected_card.take() {
-                if !self.multi_selected.contains(&active) {
-                    self.multi_selected.insert(active);
-                }
+            if let Some(active) = self.selected_card.take()
+                && !self.multi_selected.contains(&active)
+            {
+                self.multi_selected.insert(active);
             }
             if !self.multi_selected.insert(id.to_string()) {
                 self.multi_selected.remove(id);
@@ -286,6 +332,7 @@ impl AppState {
 
     pub fn select_span(&mut self, span: &Span) {
         self.selected_card = None;
+        self.panel_hidden = false;
         self.selected_span = Some(span.clone());
         self.selected_frame = None;
         self.clear_multi();
@@ -293,14 +340,19 @@ impl AppState {
     }
 
     pub fn zoom_by(&mut self, factor: f32) {
-        self.zoom = (self.zoom * factor).clamp(0.6, 1.8);
+        self.set_zoom(self.zoom * factor);
     }
 
     pub fn set_zoom(&mut self, value: f32) {
-        self.zoom = value.clamp(0.6, 1.8);
+        let max = self.snapshot.as_ref().map_or(25.0, |snap| {
+            crate::ui::day_layout_for(&snap.day, &snap.timeline, 1.0, self.day_viewport[1])
+                .max_zoom()
+        });
+        self.zoom = value.clamp(1.0, max);
     }
 
     pub fn select_frame(&mut self, id: &str) {
+        self.frame_image = None;
         self.selected_frame = Some(id.to_string());
         self.load_image_for_frame(id);
     }
@@ -347,28 +399,26 @@ impl AppState {
                         Action::Load => String::new(),
                     });
                 }
-                if let Some(id) = self.title_edit_for.clone() {
-                    if self.selected_card.as_deref() == Some(id.as_str()) {
-                        if let Some(card) = self.card(&id) {
-                            if self.title_edit.text != card.display_title() {
-                                self.title_edit = TextEdit::new(card.display_title());
-                            }
-                        }
-                    }
+                if !was_refresh
+                    && let Some(id) = self.title_edit_for.clone()
+                    && self.selected_card.as_deref() == Some(id.as_str())
+                    && let Some(card) = self.card(&id)
+                    && self.title_edit.text != card.display_title()
+                {
+                    self.title_edit = TextEdit::new(card.display_title());
                 }
-                if self.meeting_id.is_none() {
-                    if let Some(list) = self.snapshot.as_ref().and_then(|s| s.meetings.as_ref()) {
-                        if let Some(first) = list.first() {
-                            self.meeting_id = Some(first.id.clone());
-                            self.meeting_note = TextEdit::new(&first.note);
-                        }
-                    }
+                if self.meeting_id.is_none()
+                    && let Some(list) = self.snapshot.as_ref().and_then(|s| s.meetings.as_ref())
+                    && let Some(first) = list.first()
+                {
+                    self.meeting_id = Some(first.id.clone());
+                    self.meeting_note = TextEdit::new(&first.note);
                 }
-                if self.settings_model.text.is_empty() {
-                    if let Some(st) = self.snapshot.as_ref().and_then(|s| s.settings.as_ref()) {
-                        self.settings_model = TextEdit::new(&st.model);
-                        self.settings_provider = TextEdit::new(&st.provider);
-                    }
+                if self.settings_model.text.is_empty()
+                    && let Some(st) = self.snapshot.as_ref().and_then(|s| s.settings.as_ref())
+                {
+                    self.settings_model = TextEdit::new(&st.model);
+                    self.settings_provider = TextEdit::new(&st.provider);
                 }
             }
             Err(err) => {
@@ -387,7 +437,13 @@ impl AppState {
             Ok(bytes) => {
                 if let Some(cache) = &self.image_cache {
                     let image = cache.load(bytes);
-                    if self.selected_frame.as_deref() == Some(key.as_str()) {
+                    if self
+                        .selected_frame
+                        .as_deref()
+                        .and_then(|id| self.frame(id))
+                        .and_then(|f| f.snapshot_path.as_deref())
+                        == Some(key.as_str())
+                    {
                         self.frame_image = Some(image.clone());
                     }
                     self.images.insert(key, image);
@@ -482,7 +538,7 @@ impl AppState {
             .and_then(|frames| frames.iter().find(|f| f.id == id))
     }
 
-    pub fn poll(self: &mut Self, tx: &mut rune::Tx) -> bool {
+    pub fn poll(&mut self, tx: &mut rune::Tx) -> bool {
         let mut changed = false;
         if self.updates.poll(tx) {
             if let Some(release) = self.updates.available() {
@@ -518,30 +574,40 @@ impl AppState {
         }
         if self.day_scroll_pending && self.screen == Screen::Day && self.snapshot.is_some() {
             self.day_scroll_pending = false;
-            let now = Local::now();
-            let is_today = now.format("%Y-%m-%d").to_string() == self.day;
-            let mut target = if is_today {
-                minutes_of_day(&now.to_rfc3339())
-            } else {
-                24.0 * 60.0
-            };
-            if let Some(snap) = &self.snapshot {
-                if let Some(card) = snap.day.cards.iter().min_by_key(|c| c.start.clone()) {
-                    target = target.min(minutes_of_day(&card.start));
-                }
-                if let Some(event) = snap.timeline.events.iter().min_by_key(|e| e.at.clone()) {
-                    target = target.min(minutes_of_day(&event.at));
-                }
-            }
-            let offset = (target - 4.0 * 60.0 - 45.0).max(0.0);
+            let offset = self.jump_minute.take().map_or(0.0, |minute| {
+                ((minute - 240.0).rem_euclid(1440.0) - 5.0).max(0.0)
+            });
             let y = match &self.snapshot {
-                Some(snap) => crate::ui::day_layout(&snap.day, &snap.timeline, self.zoom).y_at(offset),
-                None => offset * (crate::ui::HOUR_H * self.zoom / 60.0),
+                Some(snap) => crate::ui::day_layout_for(
+                    &snap.day,
+                    &snap.timeline,
+                    self.zoom,
+                    self.day_viewport[1],
+                )
+                .y_at(offset),
+                None => 0.0,
             };
             tx.scroll_to_instant("day-feed", 0.0, y);
             changed = true;
         }
-        tx.wake_after(Duration::from_secs(5));
+        if self
+            .snapshot
+            .as_ref()
+            .and_then(|snap| snap.focus.as_ref())
+            .and_then(|focus| focus.intention.as_ref())
+            .is_some()
+        {
+            tx.wake_after(Duration::from_secs(1));
+            if self
+                .last_tick
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
+            {
+                self.last_tick = Some(Instant::now());
+                changed = true;
+            }
+        } else {
+            tx.wake_after(Duration::from_secs(5));
+        }
         if changed {
             tx.instant();
         }
