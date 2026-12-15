@@ -1,0 +1,87 @@
+name: Build
+
+# Build from main on every push (and by hand), without bumping the version.
+# Publishes Timetrace-Windows-x86_64.zip to the rolling `nightly` prerelease
+# so the latest build is always one download away:
+#   https://github.com/<owner>/<repo>/releases/tag/nightly
+# Also uploads it as a workflow artifact. Versioned releases stay the job of
+# release.yml (v* tags / release:* PR labels).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-windows
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            apps/desktop -> target
+          key: windows-x86_64
+      - name: Build engine and launcher
+        run: cargo build --release -p timetrace-daemon -p timetrace-launcher
+      - name: Build desktop client
+        working-directory: apps/desktop
+        run: cargo build --release
+      - name: Stage and zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path stage, dist | Out-Null
+          Copy-Item target/release/timetrace.exe stage/timetrace-engine.exe
+          Copy-Item target/release/timetrace-launcher.exe stage/Timetrace.exe
+          Copy-Item apps/desktop/target/release/timetrace-desktop.exe stage/timetrace-desktop.exe
+          Copy-Item packaging/windows/install.ps1 stage/install.ps1
+          Copy-Item README.md stage/README.md
+          Compress-Archive -Path stage/* -DestinationPath dist/Timetrace-Windows-x86_64.zip -Force
+          Get-ChildItem dist
+          Get-FileHash dist/Timetrace-Windows-x86_64.zip -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Timetrace-Windows-x86_64
+          path: dist/Timetrace-Windows-x86_64.zip
+          if-no-files-found: error
+
+  nightly:
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Timetrace-Windows-x86_64
+          path: dist
+      - name: Publish rolling nightly release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          cd dist
+          ls -lh
+          sha256sum Timetrace-Windows-x86_64.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          # Recreate the tag at this commit so `nightly` always means latest main.
+          if gh release view nightly --repo "$REPO" >/dev/null 2>&1; then
+            gh release delete nightly --repo "$REPO" --yes --cleanup-tag
+          fi
+          gh release create nightly --repo "$REPO" --target "$SHA" --prerelease \
+            --title "Timetrace nightly" \
+            --notes "Latest build from main (${SHA:0:7}). Download Timetrace-Windows-x86_64.zip, unzip, run install.ps1 to update." \
+            Timetrace-Windows-x86_64.zip SHA256SUMS.txt
