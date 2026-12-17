@@ -293,9 +293,17 @@ pub(super) async fn analyze(
     if cfg.llm.provider != "mock" && scenes.iter().any(|s| !s.idle) {
         let vision = match cfg.llm.provider.as_str() {
             "zen" => !matches!(cfg.model(), "text-free" | "deepseek-v4.1-flash-free"),
-            "go" => ["kimi", "qwen", "muse", "minimax-m3"]
-                .iter()
-                .any(|m| cfg.model().contains(m)),
+            "go" => [
+                "kimi",
+                "qwen",
+                "muse",
+                "minimax-m3",
+                "subq-savant",
+                "best-free",
+                "vision-free",
+            ]
+            .iter()
+            .any(|m| cfg.model().contains(m)),
             _ => false,
         };
         let budget = if vision {

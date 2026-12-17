@@ -7,6 +7,7 @@
 //! runnable offline (CI, demos, the Rune UI without keys).
 
 pub mod genai_provider;
+mod go;
 pub mod mock;
 mod zen;
 
@@ -121,7 +122,14 @@ pub fn build(config: &Config) -> Arc<dyn LlmClient> {
         "zen" => Arc::new(zen::Zen::new(config.model())),
         "go" => {
             let mut cfg = config.clone();
+            cfg.llm.api_key_env = Some("OPENCODE_GO_API_KEY".into());
             let id = config.model().trim().trim_start_matches("opencode_go::");
+            if matches!(
+                id,
+                "best-free" | "vision-free" | "text-free" | "subq-savant-1.4-free"
+            ) {
+                return Arc::new(go::FreeGo::new(id, cfg.api_key()));
+            }
             if id.is_empty()
                 || !id
                     .chars()
@@ -135,8 +143,7 @@ pub fn build(config: &Config) -> Arc<dyn LlmClient> {
             cfg.journal.model.clear();
             cfg.llm.model = format!("opencode_go::{id}");
             cfg.llm.provider = "genai".into();
-            cfg.llm.api_key_env = Some("OPENCODE_GO_API_KEY".into());
-            cfg.llm.base_url = Some("https://opencode.ai/zen/go/v1/".into());
+            cfg.llm.base_url = Some("https://opencode.ai/inference/go/openai/v1/".into());
             build(&cfg)
         }
         "none" | "off" => Arc::new(UnavailableLlm {

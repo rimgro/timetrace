@@ -1194,6 +1194,7 @@ pub(super) fn settings_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
         .child(model_field)
         .child(text("Провайдер").font(SMALL).color(p.muted))
         .child(provider_field)
+        .child(text("go + best-free: напрямую по OPENCODE_GO_API_KEY, без CLI.").font(SMALL).color(p.muted))
         .child(text("zen + best-free: скриншоты и текст через OpenCode CLI.").font(SMALL).color(p.muted))
         .child(text("zen + text-free: только текст. mock: локально.").font(SMALL).color(p.muted))
         .child(row().child(

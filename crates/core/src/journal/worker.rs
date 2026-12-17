@@ -74,10 +74,10 @@ impl Journal {
         if !self.config.journal.enabled {
             return Ok(TickReport::idle(now, now));
         }
-        if self.config.llm.provider == "zen"
+        if matches!(self.config.llm.provider.as_str(), "zen" | "go")
             && self
                 .db
-                .state_get("zen_retry_after")?
+                .state_get(&format!("{}_retry_after", self.config.llm.provider))?
                 .and_then(|v| util::parse_ts(&v))
                 .is_some_and(|until| until > now)
         {
@@ -326,9 +326,9 @@ impl Journal {
                 .map(|i| format!("{}: {}", i.code, i.message))
                 .collect();
             report.error = Some(msg.clone());
-            if self.config.llm.provider == "zen" && msg.contains("429") {
+            if matches!(self.config.llm.provider.as_str(), "zen" | "go") && msg.contains("429") {
                 self.db.state_set(
-                    "zen_retry_after",
+                    &format!("{}_retry_after", self.config.llm.provider),
                     &util::ts(Utc::now() + Duration::minutes(30)),
                 )?;
             }

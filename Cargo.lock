@@ -3632,6 +3632,7 @@ dependencies = [
  "chrono",
  "genai",
  "image",
+ "reqwest",
  "rusqlite",
  "serde",
  "serde_json",
