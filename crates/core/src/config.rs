@@ -66,6 +66,7 @@ pub struct CaptureConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct JournalConfig {
+    pub vision_frames: usize,
     pub enabled: bool,
     pub window_minutes: i64,
     /// The newest `trailing_minutes` are written as provisional cards.
@@ -151,6 +152,7 @@ impl Default for CaptureConfig {
 impl Default for JournalConfig {
     fn default() -> Self {
         Self {
+            vision_frames: 6,
             enabled: true,
             window_minutes: 15,
             trailing_minutes: 45,
@@ -168,13 +170,22 @@ impl Default for LlmConfig {
     fn default() -> Self {
         Self {
             provider: "mock".into(),
-            model: "opencode_go::deepseek-v4.1-flash".into(),
+            model: "best-free".into(),
             api_key_env: Some("OPENCODE_GO_API_KEY".into()),
             api_key: None,
             base_url: None,
             temperature: 0.2,
             max_tokens: 8192,
         }
+    }
+}
+
+impl CaptureConfig {
+    pub fn continuity(&self) -> chrono::Duration {
+        // The heartbeat is only checked on the next timer tick, after capture/OCR.
+        chrono::Duration::seconds(
+            (self.idle_interval_secs.max(300) + self.interval_secs * 2 + 15) as i64,
+        )
     }
 }
 

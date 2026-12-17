@@ -104,6 +104,7 @@ impl CaptureBackend for WindowsBackend {
 
     async fn capture(&mut self, trigger: CaptureTrigger) -> Result<Option<CaptureSample>> {
         let now = Utc::now();
+        let since_input_secs = input_age();
 
         // The lock screen belongs to Winlogon's secure desktop: it is not user
         // activity, a normal process cannot read it reliably, and its clock
@@ -241,7 +242,9 @@ impl CaptureBackend for WindowsBackend {
             .last_emit_at
             .map(|at| now - at >= Duration::seconds(self.config.idle_interval_secs as i64))
             .unwrap_or(true);
-        if unchanged && !idle_due {
+        let recent =
+            since_input_secs.is_some_and(|s| u64::from(s) <= self.config.interval_secs + 2);
+        if unchanged && !idle_due && !recent {
             return Ok(None);
         }
 
@@ -263,8 +266,8 @@ impl CaptureBackend for WindowsBackend {
             }
         }
 
-        frame.idle = unchanged;
-        frame.trigger = if unchanged {
+        frame.idle = unchanged && !recent;
+        frame.trigger = if frame.idle {
             CaptureTrigger::Idle
         } else if trigger == CaptureTrigger::Timer && visual_changed && !content_changed {
             CaptureTrigger::Visual
@@ -275,8 +278,29 @@ impl CaptureBackend for WindowsBackend {
 
         Ok(Some(CaptureSample {
             frame,
-            events: vec![],
+            events: vec![timetrace_core::model::UiEventBucket {
+                at: now,
+                clicks: 0,
+                keys: 0,
+                scroll: 0,
+                since_input_secs,
+            }],
         }))
+    }
+}
+
+fn input_age() -> Option<u32> {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut info = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // Both timestamps use the same wrapping 32-bit uptime clock.
+    unsafe {
+        GetLastInputInfo(&mut info)
+            .as_bool()
+            .then(|| GetTickCount().wrapping_sub(info.dwTime) / 1000)
     }
 }
 

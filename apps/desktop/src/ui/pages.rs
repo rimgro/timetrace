@@ -1167,7 +1167,7 @@ pub(super) fn settings_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
         .fill(p.panel)
         .border(1.0, p.line)
         .color(p.text)
-        .placeholder("mock | genai | none", p.faint)
+        .placeholder("mock | zen | go | genai | none", p.faint)
         .on_edit(|s: &mut AppState| &mut s.settings_provider);
 
     let model_card = settings_card("Модель", &p)
@@ -1179,7 +1179,7 @@ pub(super) fn settings_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
                     if st.llm_ready {
                         "модель готова"
                     } else {
-                        "нет ключа"
+                        "не готова"
                     },
                     if st.llm_ready { p.green } else { p.amber },
                     &p,
@@ -1194,6 +1194,8 @@ pub(super) fn settings_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
         .child(model_field)
         .child(text("Провайдер").font(SMALL).color(p.muted))
         .child(provider_field)
+        .child(text("zen + best-free: скриншоты и текст через OpenCode CLI.").font(SMALL).color(p.muted))
+        .child(text("zen + text-free: только текст. mock: локально.").font(SMALL).color(p.muted))
         .child(row().child(
             button("Сохранить модель", &p, true).on_press(|s: &mut AppState| {
                 let model = s.settings_model.text.trim().to_string();

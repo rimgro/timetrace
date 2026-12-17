@@ -90,9 +90,19 @@ impl LlmClient for GenaiLlm {
 
     async fn complete(&self, req: LlmRequest) -> Result<LlmResponse> {
         let started = Instant::now();
+        use base64::Engine;
+        use genai::chat::ContentPart;
+        let mut parts = vec![ContentPart::from_text(req.user)];
+        if let Some(bytes) = req.jpeg {
+            parts.push(ContentPart::from_binary_base64(
+                "image/jpeg",
+                base64::engine::general_purpose::STANDARD.encode(bytes),
+                None,
+            ));
+        }
         let chat_req = ChatRequest::new(vec![
             ChatMessage::system(req.system.clone()),
-            ChatMessage::user(req.user.clone()),
+            ChatMessage::user(parts),
         ]);
         let mut options = ChatOptions::default()
             .with_temperature(req.temperature)
@@ -107,33 +117,29 @@ impl LlmClient for GenaiLlm {
             options = options.with_response_format(ChatResponseFormat::JsonSpec(spec));
         }
 
-        let mut last_err = String::new();
-        for attempt in 0..2u32 {
-            let call = self
-                .client
-                .exec_chat(self.model.as_str(), chat_req.clone(), Some(&options));
-            let outcome =
-                tokio::time::timeout(std::time::Duration::from_secs(req.timeout_secs), call).await;
-            match outcome {
-                Err(_) => last_err = format!("timed out after {}s", req.timeout_secs),
-                Ok(Err(e)) => last_err = e.to_string(),
-                Ok(Ok(res)) => {
-                    let text = res
-                        .first_text()
-                        .map(|s| s.to_string())
-                        .ok_or_else(|| CoreError::llm("provider returned no text"))?;
-                    return Ok(LlmResponse {
-                        text,
-                        model: self.model.clone(),
-                        latency_ms: started.elapsed().as_millis() as u64,
-                    });
-                }
-            }
-            if attempt == 0 {
-                tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+        let call = self
+            .client
+            .exec_chat(self.model.as_str(), chat_req.clone(), Some(&options));
+        let outcome =
+            tokio::time::timeout(std::time::Duration::from_secs(req.timeout_secs), call).await;
+        match outcome {
+            Err(_) => Err(CoreError::llm(format!(
+                "timed out after {}s",
+                req.timeout_secs
+            ))),
+            Ok(Err(e)) => Err(CoreError::llm(e.to_string())),
+            Ok(Ok(res)) => {
+                let text = res
+                    .first_text()
+                    .map(|s| s.to_string())
+                    .ok_or_else(|| CoreError::llm("provider returned no text"))?;
+                Ok(LlmResponse {
+                    text,
+                    model: self.model.clone(),
+                    latency_ms: started.elapsed().as_millis() as u64,
+                })
             }
         }
-        Err(CoreError::llm(last_err))
     }
 }
 

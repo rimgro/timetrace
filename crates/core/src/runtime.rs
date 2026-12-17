@@ -181,6 +181,7 @@ impl Engine {
                 && last.app == frame.app
                 && last.window == frame.window
                 && same_pixels
+                && sample.events.is_empty()
                 && (frame.captured_at - last.captured_at) < Duration::seconds(30)
             {
                 return Ok(None);
@@ -188,18 +189,8 @@ impl Engine {
         }
 
         if self.config.capture.keep_snapshots {
-            // One image per distinct observation per quarter of an hour. A game
-            // or a video changes pixels constantly while app/window/text stay
-            // the same; a fresh file for every return to that window is noise.
-            let reuse = self.db.snapshot_for_hash(
-                &frame.content_hash,
-                frame.captured_at - Duration::minutes(15),
-                frame.captured_at,
-            )?;
-            if let Some(path) = reuse {
-                frame.snapshot_png = None;
-                frame.snapshot_path = Some(path);
-            } else if let Some(image) = frame.snapshot_png.take() {
+            // Text equality says nothing about pixels in players and canvas apps.
+            if let Some(image) = frame.snapshot_png.take() {
                 match self.snapshots.put(&image) {
                     Ok(rel) => frame.snapshot_path = Some(rel),
                     Err(err) => tracing::warn!("snapshot store failed: {err}"),
@@ -207,7 +198,11 @@ impl Engine {
             } else if frame.snapshot_reuse {
                 // The screen only moved by a cursor blink or a clock digit; point
                 // at the previous file instead of storing a near-duplicate.
-                if let Some(last) = &last {
+                if let Some(last) = last.as_ref().filter(|l| {
+                    l.app == frame.app
+                        && l.window == frame.window
+                        && util::hamming(l.visual_hash, frame.visual_hash) <= 3
+                }) {
                     frame.snapshot_path = last.snapshot_path.clone();
                 }
             }
@@ -503,16 +498,27 @@ impl Engine {
             .db
             .window_span_for_card(id)?
             .unwrap_or((card.start, card.end));
-        if let Some(window_id) = self.db.window_id_for_card(id)? {
-            self.db.clear_window(&window_id)?;
-        }
-        self.journal.process_window(start, end, Utc::now()).await
+        self.journal.process(start, end, Utc::now(), true).await
     }
 
     pub async fn regenerate_day(&self, day: NaiveDate) -> Result<usize> {
         let (start, end) = self.clock().bounds(day);
-        self.db.clear_day(start, end)?;
-        crate::journal::worker::run_day(&self.db, &self.config, self.llm.clone(), day).await
+        let now = Utc::now();
+        let mut cursor = start;
+        let resume_key = format!("rebuild:{day}");
+        let resume = self.db.state_get(&resume_key)?.as_deref() == Some("running");
+        self.db.state_set(&resume_key, "running")?;
+        let step = Duration::minutes(self.config.journal.window_minutes.max(1));
+        while cursor < end.min(now) {
+            let next = (cursor + step).min(end);
+            let report = self.journal.process(cursor, next, now, !resume).await?;
+            if let Some(error) = report.error {
+                return Err(CoreError::journal(error));
+            }
+            cursor = next;
+        }
+        self.db.state_set(&resume_key, "done")?;
+        Ok(self.db.cards_between(start, end)?.len())
     }
 
     pub fn search(
@@ -647,11 +653,12 @@ impl Engine {
         if let Some(v) = patch.model {
             if !v.trim().is_empty() {
                 cfg.llm.model = v.trim().to_string();
+                cfg.journal.model.clear();
                 restart = true;
             }
         }
         if let Some(v) = patch.provider {
-            if matches!(v.as_str(), "mock" | "genai" | "none") {
+            if matches!(v.as_str(), "mock" | "genai" | "none" | "zen" | "go") {
                 cfg.llm.provider = v;
                 restart = true;
             }

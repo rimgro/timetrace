@@ -8,6 +8,7 @@
 
 pub mod genai_provider;
 pub mod mock;
+mod zen;
 
 use std::sync::Arc;
 
@@ -26,6 +27,7 @@ pub enum LlmKind {
 
 #[derive(Debug, Clone)]
 pub struct LlmRequest {
+    pub jpeg: Option<Vec<u8>>,
     pub kind: LlmKind,
     pub system: String,
     pub user: String,
@@ -41,6 +43,7 @@ impl LlmRequest {
     pub fn cards(system: String, user: String, schema: Value) -> Self {
         Self {
             kind: LlmKind::Cards,
+            jpeg: None,
             system,
             user,
             schema: Some(schema),
@@ -65,6 +68,7 @@ impl LlmRequest {
     pub fn text_pass(system: String, user: String) -> Self {
         Self {
             kind: LlmKind::TextPass,
+            jpeg: None,
             system,
             user,
             schema: None,
@@ -114,17 +118,42 @@ impl LlmClient for UnavailableLlm {
 pub fn build(config: &Config) -> Arc<dyn LlmClient> {
     match config.llm.provider.as_str() {
         "mock" => Arc::new(mock::MockLlm::new("mock")),
+        "zen" => Arc::new(zen::Zen::new(config.model())),
+        "go" => {
+            let mut cfg = config.clone();
+            let id = config.model().trim().trim_start_matches("opencode_go::");
+            if id.is_empty()
+                || !id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.'))
+            {
+                return Arc::new(UnavailableLlm {
+                    model: id.into(),
+                    reason: "Неверная модель Go".into(),
+                });
+            }
+            cfg.journal.model.clear();
+            cfg.llm.model = format!("opencode_go::{id}");
+            cfg.llm.provider = "genai".into();
+            cfg.llm.api_key_env = Some("OPENCODE_GO_API_KEY".into());
+            cfg.llm.base_url = Some("https://opencode.ai/zen/go/v1/".into());
+            build(&cfg)
+        }
         "none" | "off" => Arc::new(UnavailableLlm {
             model: config.model().to_string(),
             reason: "LLM provider disabled in config".into(),
         }),
-        _ => match genai_provider::GenaiLlm::from_config(config) {
+        "genai" => match genai_provider::GenaiLlm::from_config(config) {
             Ok(llm) => Arc::new(llm),
             Err(err) => Arc::new(UnavailableLlm {
                 model: config.model().to_string(),
                 reason: format!("provider not ready: {err}"),
             }),
         },
+        _ => Arc::new(UnavailableLlm {
+            model: config.model().into(),
+            reason: "Неизвестный провайдер".into(),
+        }),
     }
 }
 

@@ -11,6 +11,35 @@ use crate::model::{Category, Element, Frame, UiEventBucket};
 use crate::util;
 
 pub const GAP_MINUTES: i64 = 5;
+
+pub fn interruption(kind: &str) -> Option<&'static str> {
+    match kind {
+        "screen_locked" => Some("Экран заблокирован"),
+        "sleep" => Some("Сон"),
+        "recording_paused" => Some("Запись на паузе"),
+        "recording_stopped" | "capture_disabled" => Some("Запись остановлена"),
+        _ => None,
+    }
+}
+
+pub fn observation_end(
+    at: DateTime<Utc>,
+    next: Option<DateTime<Utc>>,
+    events: &[crate::model::CaptureEvent],
+    cfg: &crate::config::CaptureConfig,
+) -> DateTime<Utc> {
+    let tail = at + Duration::seconds(cfg.interval_secs.clamp(1, 600) as i64);
+    let stop = events[events.partition_point(|e| e.at <= at)..]
+        .iter()
+        .take_while(|e| e.at <= at + cfg.continuity())
+        .find(|e| interruption(&e.kind).is_some())
+        .map(|e| e.at);
+    next.filter(|t| *t - at <= cfg.continuity())
+        .into_iter()
+        .chain(stop)
+        .min()
+        .unwrap_or(tail)
+}
 pub const MAX_FRAMES: usize = 80;
 const MAX_TEXT_PER_FRAME: usize = 700;
 
@@ -153,7 +182,9 @@ pub fn build(
     {
         let duplicate = prev
             .map(|p| {
-                !f.idle
+                p.idle == f.idle
+                    && f.captured_at - p.captured_at <= Duration::minutes(GAP_MINUTES)
+                    && util::hamming(p.visual_hash, f.visual_hash) <= dedupe_hamming
                     && util::hamming(p.simhash, f.simhash) <= dedupe_hamming
                     && p.app == f.app
                     && p.window == f.window
@@ -289,15 +320,18 @@ fn observed_minutes(frames: &[FrameEvidence]) -> u32 {
     if frames.is_empty() {
         return 0;
     }
-    let mut total = 0i64;
+    let mut total = frames
+        .iter()
+        .map(|f| (f.until.unwrap_or(f.at) - f.at).num_seconds())
+        .sum::<i64>();
     for pair in frames.windows(2) {
         let previous_end = pair[0].until.unwrap_or(pair[0].at);
-        let d = (pair[1].at - previous_end).num_minutes();
-        if d <= GAP_MINUTES {
+        let d = (pair[1].at - previous_end).num_seconds();
+        if d <= GAP_MINUTES * 60 {
             total += d.max(0);
         }
     }
-    total as u32
+    (total / 60) as u32
 }
 
 #[cfg(test)]

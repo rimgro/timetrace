@@ -145,8 +145,8 @@ impl Db {
         )?;
         for e in events {
             tx.execute(
-                "INSERT INTO ui_events(at,clicks,keys,scroll) VALUES (?1,?2,?3,?4)",
-                params![util::ts(e.at), e.clicks, e.keys, e.scroll],
+                "INSERT INTO ui_events(at,clicks,keys,scroll,since_input_secs) VALUES (?1,?2,?3,?4,?5)",
+                params![util::ts(e.at), e.clicks, e.keys, e.scroll,e.since_input_secs],
             )?;
         }
         tx.commit()?;
@@ -284,6 +284,46 @@ impl Db {
     pub fn frame_count(&self) -> Result<i64> {
         let conn = self.lock();
         Ok(conn.query_row("SELECT COUNT(*) FROM frames", [], |r| r.get(0))?)
+    }
+
+    pub fn input_between(
+        &self,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<Vec<UiEventBucket>> {
+        let conn = self.lock();
+        let mut stmt=conn.prepare("SELECT at,clicks,keys,scroll,since_input_secs FROM ui_events WHERE at>=?1 AND at<?2 AND kind='input' ORDER BY at")?;
+        Ok(stmt
+            .query_map(params![util::ts(from), util::ts(to)], |r| {
+                Ok(UiEventBucket {
+                    at: util::parse_ts(&r.get::<_, String>(0)?).unwrap_or(from),
+                    clicks: r.get(1)?,
+                    keys: r.get(2)?,
+                    scroll: r.get(3)?,
+                    since_input_secs: r.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn next_frame(&self, from: DateTime<Utc>) -> Result<Option<DateTime<Utc>>> {
+        let raw: Option<String> = self.lock().query_row(
+            "SELECT min(captured_at) FROM frames WHERE captured_at>=?1",
+            [util::ts(from)],
+            |r| r.get(0),
+        )?;
+        Ok(raw.and_then(|s| util::parse_ts(&s)))
+    }
+
+    pub fn history(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Vec<ActivityCard>> {
+        let conn = self.lock();
+        let mut stmt=conn.prepare("SELECT id,day,start_at,end_at,active_minutes,title,summary,detailed_summary,category,subcategory,
+                    facts_json,conversations_json,distractions_json,apps_primary,apps_secondary,relation,state,
+                    producer,prompt_version,user_title,user_category,user_locked,created_at,updated_at
+             FROM card_history WHERE start_at<?2 AND end_at>?1 ORDER BY rowid DESC")?;
+        Ok(stmt
+            .query_map(params![util::ts(from), util::ts(to)], row_to_card)?
+            .collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn search_frames(&self, q: &str, limit: u32) -> Result<Vec<Frame>> {
@@ -438,20 +478,27 @@ impl Db {
         let mut stmt = conn.prepare(
             "SELECT id,start_at,end_at,status,attempt,evidence_hash,prompt_version,model,error
              FROM journal_windows
-             WHERE status IN ('pending','processing','failed')
-               AND attempt < ?1
+             WHERE (status IN ('pending','processing') OR
+                 (status='failed' AND (attempt < ?1 OR (model='mock' AND prompt_version != ?3))))
                AND end_at <= ?2
-             ORDER BY start_at ASC LIMIT 1",
+             ORDER BY status='pending' DESC,start_at ASC LIMIT 1",
         )?;
         Ok(stmt
-            .query_row(params![max_attempts, util::ts(Utc::now())], row_to_window)
+            .query_row(
+                params![
+                    max_attempts,
+                    util::ts(Utc::now()),
+                    crate::journal::schema::CARDS_PROMPT_VERSION
+                ],
+                row_to_window,
+            )
             .optional()?)
     }
 
     pub fn window_counts(&self) -> Result<(i64, i64)> {
         let conn = self.lock();
         let pending: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM journal_windows WHERE status IN ('pending','processing','failed')",
+            "SELECT COUNT(*) FROM journal_windows WHERE status IN ('pending','processing')",
             [],
             |r| r.get(0),
         )?;
@@ -505,13 +552,53 @@ impl Db {
     pub fn replace_window_cards(&self, window_id: &str, cards: &[ActivityCard]) -> Result<()> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
-        tx.execute(
-            "DELETE FROM journal_cards WHERE window_id = ?1 AND user_locked = 0",
-            params![window_id],
-        )?;
-        for card in cards {
+        let span = tx
+            .query_row(
+                "SELECT start_at,end_at FROM journal_windows WHERE id=?1",
+                [window_id],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()?;
+        let Some((from, to)) = span else {
+            return Ok(());
+        };
+        // Read edits inside the write transaction: an edit made during inference wins.
+        let mut stmt=tx.prepare("SELECT id,day,start_at,end_at,active_minutes,title,summary,detailed_summary,category,subcategory,
+                    facts_json,conversations_json,distractions_json,apps_primary,apps_secondary,relation,state,
+                    producer,prompt_version,user_title,user_category,user_locked,created_at,updated_at
+             FROM journal_cards WHERE start_at<?2 AND end_at>?1 ORDER BY start_at")?;
+        let old = stmt
+            .query_map(params![from, to], row_to_card)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        drop(stmt);
+        let mut new = cards.to_vec();
+        let mut tails = vec![];
+        for c in old {
+            if c.user_locked || c.user_category.is_some() || c.user_title.is_some() {
+                new = new
+                    .iter()
+                    .flat_map(|x| subtract(x, c.start, c.end))
+                    .collect();
+            } else {
+                tx.execute("DELETE FROM journal_cards WHERE id=?1", [&c.id])?;
+                tails.extend(subtract(
+                    &c,
+                    util::parse_ts(&from).unwrap(),
+                    util::parse_ts(&to).unwrap(),
+                ));
+            }
+        }
+        for (card, window_id) in new
+            .iter()
+            .map(|c| (c, Some(window_id)))
+            .chain(tails.iter().map(|c| (c, None)))
+        {
             tx.execute(
-                "INSERT OR REPLACE INTO journal_cards(id,day,start_at,end_at,active_minutes,title,summary,detailed_summary,
+                "DELETE FROM journal_recaps WHERE day=?1",
+                [card.day.to_string()],
+            )?;
+            tx.execute(
+                "INSERT INTO journal_cards(id,day,start_at,end_at,active_minutes,title,summary,detailed_summary,
                         category,subcategory,facts_json,conversations_json,distractions_json,apps_primary,apps_secondary,
                         relation,state,producer,prompt_version,user_title,user_category,user_locked,created_at,updated_at,window_id)
                  VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25)",
@@ -544,6 +631,10 @@ impl Db {
                 ],
             )?;
         }
+        tx.execute(
+            "UPDATE journal_windows SET status='done',error=NULL WHERE id=?1",
+            [window_id],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -1030,6 +1121,27 @@ impl Db {
     }
 }
 
+fn subtract(c: &ActivityCard, from: DateTime<Utc>, to: DateTime<Utc>) -> Vec<ActivityCard> {
+    if c.end <= from || c.start >= to {
+        return vec![c.clone()];
+    }
+    [(c.start, from), (to, c.end)]
+        .into_iter()
+        .filter(|(s, e)| e > s)
+        .map(|(start, end)| {
+            let mut part = c.clone();
+            part.id = uuid::Uuid::now_v7().to_string();
+            part.start = start;
+            part.end = end;
+            part.active_minutes = ((end - start).num_seconds() as f64
+                / (c.end - c.start).num_seconds().max(1) as f64
+                * c.active_minutes as f64)
+                .round() as u32;
+            part
+        })
+        .collect()
+}
+
 fn parse_day(s: &str) -> NaiveDate {
     NaiveDate::parse_from_str(s, "%Y-%m-%d")
         .unwrap_or_else(|_| NaiveDate::from_ymd_opt(1970, 1, 1).unwrap())
@@ -1095,6 +1207,7 @@ fn migrate_columns(conn: &Connection) -> Result<()> {
     add(conn, "ui_events", "kind", "TEXT NOT NULL DEFAULT 'input'")?;
     add(conn, "ui_events", "app", "TEXT")?;
     add(conn, "ui_events", "window", "TEXT")?;
+    add(conn, "ui_events", "since_input_secs", "INTEGER")?;
     Ok(())
 }
 

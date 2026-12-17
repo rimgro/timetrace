@@ -251,6 +251,7 @@ impl Scenario {
         }
         frame.seal();
         let events = vec![UiEventBucket {
+            since_input_secs: None,
             at,
             clicks: if idle { 0 } else { screen.clicks.unwrap_or(2) },
             keys: if idle { 0 } else { screen.keys.unwrap_or(12) },

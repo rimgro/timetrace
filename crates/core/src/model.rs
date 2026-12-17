@@ -190,6 +190,8 @@ pub struct FocusEvent {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct UiEventBucket {
+    #[serde(default)]
+    pub since_input_secs: Option<u32>,
     pub at: DateTime<Utc>,
     #[serde(default)]
     pub clicks: u32,

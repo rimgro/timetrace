@@ -98,6 +98,19 @@ CREATE TABLE IF NOT EXISTS journal_cards (
 CREATE INDEX IF NOT EXISTS idx_cards_day ON journal_cards(day, start_at);
 CREATE INDEX IF NOT EXISTS idx_cards_window ON journal_cards(window_id);
 
+CREATE TABLE IF NOT EXISTS card_history AS
+    SELECT *, '' AS archived_at FROM journal_cards WHERE 0;
+CREATE INDEX IF NOT EXISTS history_time ON card_history(start_at,end_at);
+CREATE TRIGGER IF NOT EXISTS archive_removed BEFORE DELETE ON journal_cards BEGIN
+    INSERT INTO card_history SELECT *,strftime('%Y-%m-%dT%H:%M:%fZ','now')
+        FROM journal_cards WHERE id=OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS archive_edit BEFORE UPDATE OF user_title,user_category,user_locked ON journal_cards
+WHEN OLD.user_title IS NOT NEW.user_title OR OLD.user_category IS NOT NEW.user_category OR OLD.user_locked IS NOT NEW.user_locked BEGIN
+    INSERT INTO card_history SELECT *,strftime('%Y-%m-%dT%H:%M:%fZ','now')
+        FROM journal_cards WHERE id=OLD.id;
+END;
+
 CREATE TABLE IF NOT EXISTS journal_recaps (
     day             TEXT PRIMARY KEY,
     summary         TEXT NOT NULL DEFAULT '',

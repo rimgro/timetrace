@@ -42,14 +42,20 @@ impl TickReport {
 }
 
 pub struct Journal {
-    db: Arc<Db>,
-    config: Arc<Config>,
-    llm: Arc<dyn LlmClient>,
+    pub(super) db: Arc<Db>,
+    pub(super) config: Arc<Config>,
+    pub(super) llm: Arc<dyn LlmClient>,
+    gate: tokio::sync::Mutex<()>,
 }
 
 impl Journal {
     pub fn new(db: Arc<Db>, config: Arc<Config>, llm: Arc<dyn LlmClient>) -> Self {
-        Self { db, config, llm }
+        Self {
+            db,
+            config,
+            llm,
+            gate: Default::default(),
+        }
     }
 
     pub fn clock(&self) -> DayClock {
@@ -66,6 +72,15 @@ impl Journal {
     /// Processes at most one pending window.
     pub async fn tick(&self, now: DateTime<Utc>) -> Result<TickReport> {
         if !self.config.journal.enabled {
+            return Ok(TickReport::idle(now, now));
+        }
+        if self.config.llm.provider == "zen"
+            && self
+                .db
+                .state_get("zen_retry_after")?
+                .and_then(|v| util::parse_ts(&v))
+                .is_some_and(|until| until > now)
+        {
             return Ok(TickReport::idle(now, now));
         }
 
@@ -113,7 +128,42 @@ impl Journal {
         end: DateTime<Utc>,
         now: DateTime<Utc>,
     ) -> Result<TickReport> {
-        let frames = self.db.frames_between(start, end)?;
+        self.process(start, end, now, false).await
+    }
+
+    pub(crate) async fn process(
+        &self,
+        start: DateTime<Utc>,
+        end: DateTime<Utc>,
+        now: DateTime<Utc>,
+        force: bool,
+    ) -> Result<TickReport> {
+        let _guard = self.gate.lock().await;
+        let use_scenes = matches!(self.config.llm.provider.as_str(), "mock" | "zen" | "go");
+        let from = if use_scenes {
+            start - self.config.capture.continuity()
+        } else {
+            start
+        };
+        let mut frames = self.db.frames_between(from, end)?;
+        let skip = frames
+            .partition_point(|f| f.captured_at < start)
+            .saturating_sub(1);
+        frames.drain(..skip);
+        let scenes = if use_scenes && !frames.is_empty() {
+            let first = frames[0].captured_at;
+            Some(super::scenes::group(
+                &frames,
+                &self.db.capture_events_between(first, end)?,
+                &self.db.input_between(first, end)?,
+                &self.config,
+                start,
+                end,
+                self.db.next_frame(end)?,
+            ))
+        } else {
+            None
+        };
         let mut report = TickReport {
             started: true,
             window_start: start,
@@ -123,7 +173,7 @@ impl Journal {
             issues: vec![],
             error: None,
         };
-        if frames.is_empty() {
+        if frames.is_empty() || scenes.as_ref().is_some_and(Vec::is_empty) {
             report.status = WindowStatus::Idle;
             self.save_window(start, end, WindowStatus::Idle, 0, "", None)?;
             return Ok(report);
@@ -138,10 +188,17 @@ impl Journal {
             &categories,
             self.config.capture.dedupe_hamming,
         );
-        let hash = pack.hash();
+        let hash = util::hash_hex(&serde_json::to_vec(&(
+            pack.hash(),
+            &scenes,
+            &self.config.llm.provider,
+            self.llm.model(),
+            self.config.journal.vision_frames,
+            CARDS_PROMPT_VERSION,
+        ))?);
         let existing = self.db.window_by_span(start, end)?;
         if let Some(w) = &existing {
-            if w.status == WindowStatus::Done && w.evidence_hash == hash {
+            if !force && w.status == WindowStatus::Done && w.evidence_hash == hash {
                 report.status = WindowStatus::Done;
                 report.cards = self.db.cards_between(start, end)?.len();
                 return Ok(report);
@@ -149,14 +206,19 @@ impl Journal {
         }
         let attempt = existing.as_ref().map(|w| w.attempt).unwrap_or(0) + 1;
 
-        if pack.frames.len() < 2 && pack.observed_minutes < 1 {
+        if !use_scenes && pack.frames.len() < 2 && pack.observed_minutes < 1 {
             report.status = WindowStatus::SkippedShort;
             self.save_window(start, end, WindowStatus::SkippedShort, attempt, &hash, None)?;
             return Ok(report);
         }
 
-        let model = self.llm.model().to_string();
+        let mut model = self.llm.model().to_string();
         self.save_window(start, end, WindowStatus::Processing, attempt, &hash, None)?;
+        let window_id = self
+            .db
+            .window_by_span(start, end)?
+            .ok_or_else(|| CoreError::journal("Missing journal window"))?
+            .id;
 
         let mut issues = Vec::new();
         let mut generated: Option<Vec<GeneratedCard>> = None;
@@ -164,66 +226,87 @@ impl Journal {
         let mut last_error = String::new();
         let max_repairs = self.config.journal.max_attempts.saturating_sub(1).max(1);
 
-        for round in 0..=max_repairs {
-            let request = if round == 0 {
-                prompt::cards_request(&pack, &self.config)
-            } else {
-                prompt::repair_request(&pack, &last_raw, &issues, &self.config)
-            };
-            let input_chars = request.user.len() + request.system.len();
-            match self.llm.complete(request).await {
-                Ok(resp) => {
-                    last_raw = resp.text.clone();
-                    self.record_run(
-                        "cards",
-                        &model,
-                        CARDS_PROMPT_VERSION,
-                        Some(existing_id(&existing, start)),
-                        input_chars,
-                        resp.text.len(),
-                        resp.latency_ms,
-                        true,
-                        None,
-                    )?;
-                    match validate::parse_cards(&resp.text) {
-                        Ok(cards) => {
-                            issues = validate::validate(&cards, &pack, &categories);
-                            if issues.is_empty() {
-                                generated = Some(cards);
-                                break;
+        if let Some(scenes) = scenes {
+            let timer = std::time::Instant::now();
+            match super::scenes::analyze(&scenes, &self.config, self.llm.as_ref()).await {
+                Ok((cards, producer)) => {
+                    generated = Some(cards);
+                    model = producer;
+                }
+                Err(err) => last_error = err.to_string(),
+            }
+            self.record_run(
+                "scenes",
+                &model,
+                CARDS_PROMPT_VERSION,
+                Some(window_id.clone()),
+                serde_json::to_vec(&scenes)?.len(),
+                serde_json::to_vec(&generated)?.len(),
+                timer.elapsed().as_millis() as u64,
+                generated.is_some(),
+                generated.is_none().then_some(last_error.as_str()),
+            )?;
+        } else {
+            for round in 0..=max_repairs {
+                let request = if round == 0 {
+                    prompt::cards_request(&pack, &self.config)
+                } else {
+                    prompt::repair_request(&pack, &last_raw, &issues, &self.config)
+                };
+                let input_chars = request.user.len() + request.system.len();
+                match self.llm.complete(request).await {
+                    Ok(resp) => {
+                        last_raw = resp.text.clone();
+                        self.record_run(
+                            "cards",
+                            &model,
+                            CARDS_PROMPT_VERSION,
+                            Some(existing_id(&existing, start)),
+                            input_chars,
+                            resp.text.len(),
+                            resp.latency_ms,
+                            true,
+                            None,
+                        )?;
+                        match validate::parse_cards(&resp.text) {
+                            Ok(cards) => {
+                                issues = validate::validate(&cards, &pack, &categories);
+                                if issues.is_empty() {
+                                    generated = Some(cards);
+                                    break;
+                                }
+                            }
+                            Err(e) => {
+                                issues = vec![validate::Issue {
+                                    code: "bad_json".into(),
+                                    message: e.to_string(),
+                                }];
+                                last_error = e.to_string();
                             }
                         }
-                        Err(e) => {
-                            issues = vec![validate::Issue {
-                                code: "bad_json".into(),
-                                message: e.to_string(),
-                            }];
-                            last_error = e.to_string();
-                        }
                     }
-                }
-                Err(e) => {
-                    last_error = e.to_string();
-                    self.record_run(
-                        "cards",
-                        &model,
-                        CARDS_PROMPT_VERSION,
-                        Some(existing_id(&existing, start)),
-                        input_chars,
-                        0,
-                        0,
-                        false,
-                        Some(&last_error),
-                    )?;
-                    issues = vec![validate::Issue {
-                        code: "provider_error".into(),
-                        message: last_error.clone(),
-                    }];
-                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    Err(e) => {
+                        last_error = e.to_string();
+                        self.record_run(
+                            "cards",
+                            &model,
+                            CARDS_PROMPT_VERSION,
+                            Some(existing_id(&existing, start)),
+                            input_chars,
+                            0,
+                            0,
+                            false,
+                            Some(&last_error),
+                        )?;
+                        issues = vec![validate::Issue {
+                            code: "provider_error".into(),
+                            message: last_error.clone(),
+                        }];
+                        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    }
                 }
             }
         }
-
         let Some(generated) = generated else {
             let msg = if last_error.is_empty() {
                 format!(
@@ -243,6 +326,12 @@ impl Journal {
                 .map(|i| format!("{}: {}", i.code, i.message))
                 .collect();
             report.error = Some(msg.clone());
+            if self.config.llm.provider == "zen" && msg.contains("429") {
+                self.db.state_set(
+                    "zen_retry_after",
+                    &util::ts(Utc::now() + Duration::minutes(30)),
+                )?;
+            }
             self.save_window(start, end, WindowStatus::Failed, attempt, &hash, Some(&msg))?;
             return Ok(report);
         };
@@ -262,7 +351,15 @@ impl Journal {
             state,
         );
 
-        if self.config.journal.text_pass && !cards.is_empty() {
+        if use_scenes {
+            for card in &mut cards {
+                card.active_minutes = if card.category == "idle" {
+                    0
+                } else {
+                    ((card.end - card.start).num_seconds() as f64 / 60.).round() as u32
+                };
+            }
+        } else if self.config.journal.text_pass && !cards.is_empty() {
             for card in cards.iter_mut().take(8) {
                 let req = prompt::text_request(card, &pack, &self.config);
                 let input_chars = req.user.len() + req.system.len();
@@ -285,14 +382,7 @@ impl Journal {
             }
         }
 
-        // `save_window` created the row just above; read its id instead of minting another.
-        let window_id = self
-            .db
-            .window_by_span(start, end)?
-            .map(|w| w.id)
-            .unwrap_or_else(|| uuid::Uuid::now_v7().to_string());
         self.db.replace_window_cards(&window_id, &cards)?;
-        self.save_window(start, end, WindowStatus::Done, attempt, &hash, None)?;
         report.status = WindowStatus::Done;
         report.cards = cards.len();
         report.issues = issues
@@ -330,7 +420,7 @@ impl Journal {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn record_run(
+    pub(super) fn record_run(
         &self,
         kind: &str,
         model: &str,
@@ -530,6 +620,101 @@ mod tests {
             visual_hash: 0,
             elements: vec![],
         }
+    }
+
+    #[tokio::test]
+    async fn screenshot_reaches_vision_and_times_stay_local() {
+        struct Vision;
+        #[async_trait::async_trait]
+        impl LlmClient for Vision {
+            fn ready(&self) -> bool {
+                true
+            }
+            fn model(&self) -> &str {
+                "best-free"
+            }
+            async fn complete(&self, req: llm::LlmRequest) -> Result<llm::LlmResponse> {
+                assert!(req.user.contains("#0"));
+                assert!(!req.user.contains(".jpg"));
+                let img = image::load_from_memory(&req.jpeg.unwrap()).unwrap();
+                assert_eq!(img.width(), 512);
+                Ok(llm::LlmResponse{model:"vision".into(),latency_ms:1,text:r#"{"blocks":[{"first":0,"last":0,"title":"Video","summary":"Demo","category":"personal"}]}"#.into()})
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = Config {
+            data_dir: dir.path().to_owned(),
+            ..Default::default()
+        };
+        cfg.llm.provider = "zen".into();
+        let store = SnapshotStore::new(cfg.snapshots_dir());
+        let mut bytes = vec![];
+        image::codecs::jpeg::JpegEncoder::new(&mut bytes)
+            .encode_image(&image::RgbImage::new(80, 45))
+            .unwrap();
+        let db = Arc::new(Db::open(&dir.path().join("db.sqlite")).unwrap());
+        let t = Utc.with_ymd_and_hms(2026, 3, 1, 10, 0, 0).unwrap();
+        let end = t + Duration::minutes(15);
+        let mut f = frame(t, "VLC", "");
+        f.snapshot_path = Some(store.put(&bytes).unwrap());
+        db.insert_frame(&f, &[]).unwrap();
+        let journal = Journal::new(db.clone(), Arc::new(cfg), Arc::new(Vision));
+        journal.process_window(t, end, end).await.unwrap();
+        let cards = db.cards_between(t, end).unwrap();
+        assert_eq!(cards[0].title, "Video");
+        assert_eq!(cards[0].start, t);
+        assert_eq!(cards[0].end, t + Duration::seconds(20));
+    }
+
+    #[tokio::test]
+    async fn rebuild_respects_lock_gaps_edits_and_provider_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open(&dir.path().join("db.sqlite")).unwrap());
+        let t = Utc.with_ymd_and_hms(2026, 3, 1, 10, 0, 0).unwrap();
+        let end = t + Duration::minutes(15);
+        for i in [0, 3, 4] {
+            db.insert_frame(&frame(t + Duration::minutes(i), "Code", "project"), &[])
+                .unwrap();
+        }
+        db.insert_capture_event(&CaptureEvent {
+            at: t + Duration::minutes(1),
+            kind: "screen_locked".into(),
+            detail: String::new(),
+        })
+        .unwrap();
+        let mut cfg = Config::default();
+        let journal = Journal::new(db.clone(), Arc::new(cfg.clone()), llm::build(&cfg));
+        journal.process_window(t, end, end).await.unwrap();
+        let old = db.cards_between(t, end).unwrap();
+        assert_eq!(old.len(), 2);
+        assert_eq!(old[0].end, t + Duration::minutes(1));
+        assert_eq!(old[1].start, t + Duration::minutes(3));
+        db.update_card_user(&old[0].id, Some("Edited".into()), None, None)
+            .unwrap();
+        cfg.llm.provider = "zen".into();
+        cfg.llm.model = "invalid".into();
+        let offline = Journal::new(db.clone(), Arc::new(cfg.clone()), llm::build(&cfg));
+        assert!(
+            offline
+                .process(t, end, end, true)
+                .await
+                .unwrap()
+                .error
+                .is_some()
+        );
+        assert!(db.get_card(&old[1].id).unwrap().is_some());
+        journal.process(t, end, end, true).await.unwrap();
+        let new = db.cards_between(t, end).unwrap();
+        assert_eq!(new.len(), 2);
+        assert_eq!(new[0].display_title(), "Edited");
+        assert_ne!(new[1].id, old[1].id);
+        assert!(
+            db.history(t, end)
+                .unwrap()
+                .iter()
+                .any(|c| c.id == old[1].id)
+        );
+        assert_eq!(db.frame_count().unwrap(), 3);
     }
 
     #[tokio::test]

@@ -122,6 +122,7 @@ fn sample(at: DateTime<Utc>, ep: &Episode) -> CaptureSample {
     CaptureSample {
         frame,
         events: vec![UiEventBucket {
+            since_input_secs: None,
             at,
             clicks: 2,
             keys: 12,

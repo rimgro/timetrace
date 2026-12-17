@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-pub const CARDS_PROMPT_VERSION: &str = "cards-v2";
+pub const CARDS_PROMPT_VERSION: &str = "tasks-v3";
 pub const TEXT_PROMPT_VERSION: &str = "text-v1";
 pub const RECAP_PROMPT_VERSION: &str = "recap-v1";
 
