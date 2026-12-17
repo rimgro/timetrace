@@ -1,4 +1,6 @@
 use super::*;
+mod grouping;
+use grouping::Kind;
 
 pub(super) fn visible_spans(timeline: &api::Timeline) -> impl Iterator<Item = &Span> {
     timeline
@@ -68,7 +70,7 @@ fn event_periods(events: &[CaptureEvent]) -> Vec<EventPeriod> {
 }
 
 const EDGE: f32 = 20.0;
-const MAX_SCALE: f32 = 5.0;
+const MAX_SCALE: f32 = 12.0;
 const CLOCK: TextStyle = TextStyle::new(12.0, 500.0).features("'tnum' 1");
 
 #[derive(Clone, Copy)]
@@ -79,6 +81,9 @@ enum Item {
 
 struct Block {
     item: Item,
+    kind: Kind,
+    children: Vec<Block>,
+    weight: f32,
     members: Vec<usize>,
     start: f32,
     end: f32,
@@ -97,6 +102,9 @@ impl Block {
         };
         Self {
             item,
+            kind: Kind::Activity,
+            children: Vec::new(),
+            weight: until - from,
             members: match item {
                 Item::Card(i) => vec![i],
                 Item::Span(_) => Vec::new(),
@@ -109,48 +117,27 @@ impl Block {
     }
 }
 
-fn gap_min(m: f32) -> f32 {
-    if m >= 8.0 {
-        20.0
-    } else if m > 0.0 {
-        2.0
-    } else {
-        0.0
-    }
-}
-
-/// Time, event pins and the zoom anchor all use the same piecewise ruler.
+/// A single linear ruler for cards, pins, gaps and the zoom anchor.
 pub struct DayLayout {
-    points: Vec<(f32, f32)>,
+    start: f32,
+    end: f32,
     blocks: Vec<Block>,
     fit: f32,
+    scale: f32,
 }
 
 impl DayLayout {
     pub fn total(&self) -> f32 {
-        self.points.last().unwrap().1 + EDGE
+        self.y_at(self.end) + EDGE
     }
     pub fn y_at(&self, m: f32) -> f32 {
-        self.interpolate(m, false)
+        EDGE + (m.clamp(self.start, self.end) - self.start) * self.scale
     }
     pub fn minute_at(&self, y: f32) -> f32 {
-        self.interpolate(y, true)
+        (self.start + (y - EDGE) / self.scale).clamp(self.start, self.end)
     }
     pub fn max_zoom(&self) -> f32 {
         MAX_SCALE / self.fit
-    }
-    fn interpolate(&self, v: f32, inverse: bool) -> f32 {
-        let axes = |(m, y)| if inverse { (y, m) } else { (m, y) };
-        let i = self.points.partition_point(|&pt| axes(pt).0 < v);
-        if i == 0 {
-            return axes(self.points[0]).1;
-        }
-        let (a, b) = axes(self.points[i - 1]);
-        if i == self.points.len() {
-            return b;
-        }
-        let (c, d) = axes(self.points[i]);
-        b + (v - a) * (d - b) / (c - a)
     }
 }
 
@@ -170,36 +157,6 @@ pub fn day_layout_for(day: &Day, timeline: &api::Timeline, zoom: f32, height: f3
         )
         .collect();
     blocks.sort_by(|a, b| a.start.total_cmp(&b.start));
-    // The overview folds adjacent slices of the same activity. Zooming in
-    // restores every source card, including its original edit and batch ID.
-    if zoom <= 1.0 {
-        let mut overview: Vec<Block> = Vec::with_capacity(blocks.len());
-        for block in blocks {
-            if let Some(prev) = overview.last_mut()
-                && let (Item::Card(a), Item::Card(b)) = (prev.item, block.item)
-                && (0.0..=5.0).contains(&(block.start - prev.end))
-            {
-                let (left, right) = (&day.cards[a], &day.cards[b]);
-                if left.display_title() == right.display_title()
-                    && !left.display_title().is_empty()
-                    && left.display_category() == right.display_category()
-                    && left.apps.primary == right.apps.primary
-                    && left.state == right.state
-                    && left.user_locked == right.user_locked
-                    && !timeline
-                        .events
-                        .iter()
-                        .any(|e| (prev.end..=block.start).contains(&offset_minutes(&e.at)))
-                {
-                    prev.members.push(b);
-                    prev.end = block.end;
-                    continue;
-                }
-            }
-            overview.push(block);
-        }
-        blocks = overview;
-    }
     let mut start = blocks.first().map_or(1440.0, |b| b.start);
     let mut end = blocks.iter().map(|b| b.end).fold(0.0, f32::max);
     for event in &timeline.events {
@@ -208,71 +165,19 @@ pub fn day_layout_for(day: &Day, timeline: &api::Timeline, zoom: f32, height: f3
         end = end.max(m);
     }
     start = start.min(end);
-    let mut cursor = start;
-    let mut gaps = 0.0;
-    for b in &blocks {
-        gaps += gap_min(b.start - cursor);
-        cursor = cursor.max(b.end);
+    let fit = ((height - 2. * EDGE).max(1.) / (end - start).max(1.)).min(2.5);
+    let scale = (fit * zoom.max(1.)).min(MAX_SCALE);
+    let mut blocks = grouping::visible(day, timeline, blocks, scale);
+    for b in &mut blocks {
+        b.top = EDGE + (b.start - start) * scale;
+        b.bottom = EDGE + (b.end - start) * scale;
     }
-    gaps += gap_min(end - cursor);
-    let row_min = ((height - 2.0 * EDGE - gaps) / blocks.len().max(1) as f32)
-        .floor()
-        .clamp(28.0, 33.0);
-    let mut points = Vec::with_capacity(blocks.len() * 2 + 2);
-    let mut place = |scale: f32, record: bool| {
-        let mut cursor = start;
-        let mut y = EDGE;
-        if record {
-            points.push((cursor, y));
-        }
-        for b in &mut blocks {
-            if b.start > cursor {
-                let gap = b.start - cursor;
-                y += (gap * scale).max(gap_min(gap));
-                cursor = b.start;
-                if record {
-                    points.push((cursor, y));
-                }
-            }
-            // Keep even overlapping or zero-length records selectable.
-            b.top = y;
-            y += ((b.end - cursor) * scale).max(row_min);
-            cursor = cursor.max(b.end);
-            b.bottom = y;
-            if record {
-                points.push((cursor, y));
-            }
-        }
-        if end > cursor {
-            y += ((end - cursor) * scale).max(gap_min(end - cursor));
-            if record {
-                points.push((end, y));
-            }
-        }
-        y + EDGE
-    };
-    // Derive the zoom factor from the overview, not the expanded list:
-    // otherwise expanding a dense day can decrease pixels per minute.
-    let mut lo = 0.2;
-    if zoom > 1.0 {
-        lo = day_layout_for(day, timeline, 1.0, height).fit;
-    } else {
-        let mut hi = MAX_SCALE;
-        for _ in 0..20 {
-            let mid = (lo + hi) * 0.5;
-            if place(mid, false) <= height {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        lo = lo.min(2.5);
-    }
-    place((lo * zoom.max(1.0)).min(MAX_SCALE), true);
     DayLayout {
+        start,
+        end,
         blocks,
-        points,
-        fit: lo,
+        fit,
+        scale,
     }
 }
 
@@ -281,14 +186,16 @@ fn zoom_at(s: &mut AppState, factor: f32, pointer: f32, scroll: f32, tx: &mut Tx
         return;
     };
     let height = s.day_viewport[1];
-    let layout = |zoom| day_layout_for(&snap.day, &snap.timeline, zoom, height);
-    let before = layout(s.zoom);
+    let before = day_layout_for(&snap.day, &snap.timeline, s.zoom, height);
     let zoom = (s.zoom * factor).clamp(1.0, before.max_zoom());
     if zoom == s.zoom {
         return;
     }
     let minute = before.minute_at(scroll + pointer);
-    let after = layout(zoom);
+    let after = DayLayout {
+        scale: before.fit * zoom,
+        ..before
+    };
     let y = (after.y_at(minute) - pointer).clamp(0.0, (after.total() - height).max(0.0));
     s.zoom = zoom;
     tx.scroll_to_instant("day-feed", 0.0, y);
@@ -319,11 +226,18 @@ pub fn activity_feed(s: &AppState, day: &Day, timeline: &api::Timeline, p: &Pale
             .fill(color)
     };
     let periods = event_periods(&timeline.events);
-    let start = layout.points[0].0;
-    let end = layout.points.last().unwrap().0;
+    let start = layout.start;
+    let end = layout.end;
     let mut last_tick = -20.0;
-    for i in 0..24 {
-        let m = i as f32 * 60.0;
+    let step = if layout.scale >= 6. {
+        5
+    } else if layout.scale >= 2. {
+        15
+    } else {
+        60
+    };
+    for i in (0..1440).step_by(step) {
+        let m = i as f32;
         if m < start || m >= end {
             continue;
         }
@@ -335,9 +249,11 @@ pub fn activity_feed(s: &AppState, day: &Day, timeline: &api::Timeline, p: &Pale
             continue;
         }
         last_tick = y;
-        cal =
-            cal.child(line(y, p.line))
-                .child(clock(format!("{:02}:00", (i + 4) % 24), y, p.muted));
+        cal = cal.child(line(y, p.line)).child(clock(
+            format!("{:02}:{:02}", (i / 60 + 4) % 24, i % 60),
+            y,
+            p.muted,
+        ));
     }
     if !timeline.events.is_empty() {
         cal = cal.child(
@@ -367,6 +283,10 @@ pub fn activity_feed(s: &AppState, day: &Day, timeline: &api::Timeline, p: &Pale
     let query = s.day_query.to_lowercase();
     let tokens: Vec<_> = query.split_whitespace().collect();
     let mut previous = EDGE;
+    let mut last_label = -20.;
+    // Gaps come from frame timestamps and can overlap journal boundaries.
+    // Paint these first so they never cover a recorded activity.
+    let mut cards = Vec::new();
     for b in &layout.blocks {
         let gap = b.top - previous;
         if gap >= 18.0 {
@@ -387,28 +307,39 @@ pub fn activity_feed(s: &AppState, day: &Day, timeline: &api::Timeline, p: &Pale
                     .child(el().grow(1.0).h(1.0).fill(p.line)),
             );
         }
-        previous = b.bottom;
+        previous = previous.max(b.bottom);
         let locked = periods.iter().any(|e| {
             e.kind == "screen_locked" && e.start <= b.start && e.end.unwrap_or(end) >= b.end
         });
         let (start_time, block) = match b.item {
-            Item::Card(i) => {
-                let card = &day.cards[i];
+            Item::Card(_) => {
+                let card = &day.cards[b.members[0]];
                 (&card.start, calendar_card(s, day, b, locked, p))
             }
             Item::Span(i) => {
                 let span = &timeline.spans[i];
-                (&span.start, calendar_span(s, span, &tokens, p))
+                (
+                    &span.start,
+                    calendar_span(s, span, &tokens, p, b.bottom - b.top),
+                )
             }
         };
-        if width <= 451.0 && (!today || (now_y - b.top).abs() >= 17.0) {
+        if width <= 451.0 && b.top - last_label >= 17. && (!today || (now_y - b.top).abs() >= 17.0)
+        {
+            last_label = b.top;
             cal = cal.child(clock(state::hhmm(start_time), b.top, p.muted));
         }
-        cal = cal.child(
-            block
-                .pin(Some(left), Some(b.top), Some(right), None)
-                .h(b.bottom - b.top - 4.0),
-        );
+        let placed = block
+            .pin(Some(left), Some(b.top), Some(right), None)
+            .h((b.bottom - b.top).max(0.0));
+        if matches!(b.item, Item::Card(_)) {
+            cards.push(placed);
+        } else {
+            cal = cal.child(placed);
+        }
+    }
+    for card in cards {
+        cal = cal.child(card);
     }
     if today && (!layout.blocks.is_empty() || !timeline.events.is_empty()) {
         cal = cal
@@ -459,7 +390,7 @@ pub fn activity_feed(s: &AppState, day: &Day, timeline: &api::Timeline, p: &Pale
             }
             zoom_at(
                 s,
-                1.0 + (-event.dy * 0.01).clamp(-0.2, 0.2),
+                (-event.dy * 0.006).clamp(-0.18, 0.18).exp(),
                 event.y,
                 wheel.get(),
                 tx,
@@ -470,6 +401,54 @@ pub fn activity_feed(s: &AppState, day: &Day, timeline: &api::Timeline, p: &Pale
             zoom_at(s, 1.0 + event.delta, event.y, scroll.get(), tx);
             true
         })
+}
+
+pub(super) fn group_sources(s: &AppState, card: &Card, p: &Palette) -> Option<El> {
+    let snap = s.snapshot.as_ref()?;
+    let day = &snap.day;
+    let layout = day_layout_for(day, &snap.timeline, s.zoom, s.day_viewport[1]);
+    let group = layout
+        .blocks
+        .iter()
+        .find(|b| b.members.len() > 1 && b.members.iter().any(|&i| day.cards[i].id == card.id))?;
+    let Item::Card(i) = group.item else {
+        return None;
+    };
+    let main = &day.cards[i];
+    let (title, _, _) = grouping::describe(day, group, main);
+    let mut list = col()
+        .gap(4.)
+        .child(text(title).font(SMALL).color(p.text).wrap());
+    for &i in &group.members {
+        let c = &day.cards[i];
+        let id = c.id.clone();
+        let label = if c.display_category() != main.display_category() {
+            "↪ "
+        } else {
+            ""
+        };
+        list = list.child(
+            text(format!(
+                "{}  {label}{}",
+                state::hhmm(&c.start),
+                c.display_title()
+            ))
+            .font(SMALL)
+            .color(if c.id == card.id { p.text } else { p.muted })
+            .w_full()
+            .truncate()
+            .py(3.)
+            .hover_fill(p.panel2)
+            .help(format!(
+                "{}–{} · {}",
+                state::hhmm(&c.start),
+                state::hhmm(&c.end),
+                c.display_title()
+            ))
+            .on_press(move |s: &mut AppState| s.select_card(&id)),
+        );
+    }
+    Some(list)
 }
 
 pub fn matches_day(s: &AppState, day: &Day, card: &Card) -> bool {
@@ -514,20 +493,30 @@ fn calendar_card(s: &AppState, day: &Day, block: &Block, locked: bool, p: &Palet
     let members = || block.members.iter().map(|&i| &day.cards[i]);
     let grouped = block.members.len() > 1;
     let active = members().find(|c| Some(&c.id) == s.selected_card.as_ref());
-    let card = active
-        .or_else(|| members().find(|c| matches_day(s, day, c)))
-        .unwrap_or(&day.cards[block.members[0]]);
+    let Item::Card(i) = block.item else {
+        unreachable!()
+    };
+    let card = &day.cards[i];
+    let target = if matches_day(s, day, card) {
+        card
+    } else {
+        members().find(|c| matches_day(s, day, c)).unwrap_or(card)
+    };
     let first = members().next().unwrap();
     let last = members().next_back().unwrap();
-    let id = card.id.clone();
+    let id = target.id.clone();
     let active = active.is_some();
     let selected = members().any(|c| s.multi_selected.contains(&c.id));
     let category = card.display_category();
     let color = category_color(Some(day), category, p);
     let name = category_name(Some(day), category);
-    let title = card.display_title();
+    let (title, summary, switches) = grouping::describe(day, block, card);
     let times = format!("{}–{}", state::hhmm(&first.start), state::hhmm(&last.end));
-    let duration = human_minutes(minutes_between(&first.start, &last.end) as u32);
+    let duration = if block.len() < 1. {
+        "< 1 мин".into()
+    } else {
+        human_minutes(block.len().round() as u32)
+    };
     let app = card.apps.primary.as_deref().unwrap_or_default();
     let matches = members().any(|c| matches_day(s, day, c));
     let narrow = s.day_viewport[0] <= 586.0;
@@ -536,7 +525,7 @@ fn calendar_card(s: &AppState, day: &Day, block: &Block, locked: bool, p: &Palet
         .gap(if narrow { 6.0 } else { 8.0 })
         .center_y()
         .child(
-            text(title)
+            text(&title)
                 .font(TextStyle::new(if narrow { 13.0 } else { 14.0 }, 550.0))
                 .color(p.text)
                 .grow(1.0)
@@ -548,10 +537,10 @@ fn calendar_card(s: &AppState, day: &Day, block: &Block, locked: bool, p: &Palet
             text(format!("×{}", block.members.len()))
                 .font(NUM)
                 .color(p.muted)
-                .help("Приблизить и показать отдельные записи"),
+                .help("Исходные записи в боковой панели"),
         );
     }
-    if locked || card.user_locked {
+    if locked || members().any(|c| c.user_locked) {
         header = header.child(icon(&ICON_LOCK, 13.0).color(p.muted));
     }
     if h < 50.0 && s.day_viewport[0] > 451.0 {
@@ -573,20 +562,36 @@ fn calendar_card(s: &AppState, day: &Day, block: &Block, locked: bool, p: &Palet
             meta.push_str(" · ");
             meta.push_str(app);
         }
+        if !switches.is_empty() {
+            meta.push_str(&format!(" · Переключения: {switches}"));
+        }
         if locked {
             meta.push_str(" · Экран заблокирован");
         }
         body = body.child(text(meta).font(CLOCK).color(p.muted).truncate().w_full());
     }
     if h >= 78.0 {
-        let summary = if card.summary.trim().is_empty() {
-            &card.detailed_summary
-        } else {
-            &card.summary
-        };
         body = body.child(text(summary).font(SMALL).color(p.muted).truncate().w_full());
     }
-    if h >= 110.0 {
+    if grouped && h >= 100. {
+        for c in members().take(((h - 78.) / 21.) as usize) {
+            body = body.child(
+                row()
+                    .center_y()
+                    .gap(6.)
+                    .child(dot(category_color(Some(day), c.display_category(), p), 5.))
+                    .child(text(state::hhmm(&c.start)).font(CLOCK).color(p.muted))
+                    .child(
+                        text(c.display_title())
+                            .font(SMALL)
+                            .color(p.muted)
+                            .grow(1.)
+                            .min_w(0.)
+                            .truncate(),
+                    ),
+            );
+        }
+    } else if h >= 110.0 {
         body = body.child(
             row()
                 .center_y()
@@ -595,7 +600,8 @@ fn calendar_card(s: &AppState, day: &Day, block: &Block, locked: bool, p: &Palet
                 .child(text(&name).font(CLOCK).color(p.muted).truncate()),
         );
     }
-    if h >= 150.0
+    if !grouped
+        && h >= 150.0
         && let Some(note) = card.distractions.first()
     {
         body = body.child(
@@ -623,7 +629,8 @@ fn calendar_card(s: &AppState, day: &Day, block: &Block, locked: bool, p: &Palet
     } else {
         p.bg.mix(color, 0.2)
     };
-    let minute = minutes_of_day(&card.start);
+    let minute = minutes_of_day(&first.start);
+    let zoom_factor = (s.day_viewport[1] * 0.8 / h.max(1.)).max(1.3);
     let mut block = el()
         .key(format!("card-{id}"))
         .radius(R_SM)
@@ -644,14 +651,17 @@ fn calendar_card(s: &AppState, day: &Day, block: &Block, locked: bool, p: &Palet
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             let mods = tx.mods();
             s.click_card(&id, mods.shift, mods.cmd);
-            if grouped {
-                s.jump_to_minute(minute);
-            }
         })
         .on_double_press(move |s: &mut AppState| {
-            s.set_zoom(s.zoom.max(6.0));
+            s.set_zoom(s.zoom * zoom_factor);
             s.jump_to_minute(minute);
         });
+    if h < 22. {
+        return block
+            .radius(0.)
+            .clip_rounded(0.)
+            .fill(color.alpha(if matches { 0.65 } else { 0.18 }));
+    }
     if draft {
         block = block.border_dash(3.0, 3.0);
     }
@@ -666,7 +676,7 @@ fn calendar_card(s: &AppState, day: &Day, block: &Block, locked: bool, p: &Palet
     )
 }
 
-fn calendar_span(s: &AppState, span: &Span, tokens: &[&str], p: &Palette) -> El {
+fn calendar_span(s: &AppState, span: &Span, tokens: &[&str], p: &Palette, height: f32) -> El {
     let title = if span.kind == "gap" {
         "Нет наблюдений".to_string()
     } else if span.title.trim().is_empty() {
@@ -696,7 +706,8 @@ fn calendar_span(s: &AppState, span: &Span, tokens: &[&str], p: &Palette) -> El 
         && tokens.iter().all(|t| haystack.contains(*t));
     let duration = human_minutes(minutes_between(&span.start, &span.end) as u32);
     let selected = span.clone();
-    el().key(format!("span-{}-{}", span.start, span.kind))
+    let frame = el()
+        .key(format!("span-{}-{}", span.start, span.kind))
         .radius(R_SM)
         .clip_rounded(R_SM)
         .fill(if active { p.panel2 } else { Color::TRANSPARENT })
@@ -705,27 +716,30 @@ fn calendar_span(s: &AppState, span: &Span, tokens: &[&str], p: &Palette) -> El 
         .hover_fill(p.panel)
         .help(format!("{title} · {times} · {duration}"))
         .on_press(move |s: &mut AppState| s.select_span(&selected))
-        .hover_group()
-        .child(
-            row()
-                .group_opacity(if matches { 1.0 } else { 0.32 }, 1.0)
-                .w_full()
-                .h_full()
-                .min_h(0.0)
-                .px(10.0)
-                .gap(6.0)
-                .center_y()
-                .child(dot(p.faint, 4.0))
-                .child(
-                    text(title)
-                        .font(SMALL)
-                        .color(p.muted)
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .truncate(),
-                )
-                .child(text(duration).font(CLOCK).color(p.muted)),
-        )
+        .hover_group();
+    if height < 22. {
+        return frame;
+    }
+    frame.child(
+        row()
+            .group_opacity(if matches { 1.0 } else { 0.32 }, 1.0)
+            .w_full()
+            .h_full()
+            .min_h(0.0)
+            .px(10.0)
+            .gap(6.0)
+            .center_y()
+            .child(dot(p.faint, 4.0))
+            .child(
+                text(title)
+                    .font(SMALL)
+                    .color(p.muted)
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .truncate(),
+            )
+            .child(text(duration).font(CLOCK).color(p.muted)),
+    )
 }
 
 #[cfg(test)]
@@ -749,6 +763,61 @@ mod tests {
     }
 
     #[test]
+    fn branches_reveal_independently_without_moving_time() {
+        let mut day = Day {
+            cards: vec![
+                card(540, 550, "Макет"),
+                card(550, 560, "Вёрстка"),
+                card(600, 620, "Анализ"),
+                card(620, 640, "Тесты"),
+            ],
+            ..Day::default()
+        };
+        for c in &mut day.cards {
+            c.subcategory = Some("Разработка Timetrace".into());
+        }
+        let timeline = api::Timeline::default();
+        for (z, count) in [(1., 2), (1.5, 3), (3., 4)] {
+            let layout = day_layout_for(&day, &timeline, z, 190.);
+            assert_eq!(layout.blocks.len(), count);
+            assert_eq!(
+                layout
+                    .blocks
+                    .iter()
+                    .flat_map(|b| b.members.iter().copied())
+                    .collect::<Vec<_>>(),
+                [0, 1, 2, 3]
+            );
+            assert_eq!(layout.y_at(360.) - layout.y_at(300.), 90. * z);
+        }
+    }
+
+    #[test]
+    fn brief_switch_stays_inside_but_sustained_switch_survives_slicing() {
+        for slices in [1, 7] {
+            let mut day = Day::default();
+            day.cards.push(card(540, 570, "Календарь Timetrace"));
+            for i in 0..slices {
+                let mut game = card(570 + i * 3, 573 + i * 3, "Игра");
+                game.category = "distraction".into();
+                day.cards.push(game);
+            }
+            day.cards
+                .push(card(570 + slices * 3, 630, "Календарь Timetrace"));
+            for z in [1., 3., 12.] {
+                let layout = day_layout_for(&day, &api::Timeline::default(), z, 620.);
+                if slices == 1 {
+                    assert_eq!(layout.blocks.len(), 1);
+                    assert_eq!(layout.blocks[0].members, [0, 1, 2]);
+                } else {
+                    assert_eq!(layout.blocks.first().unwrap().members, [0]);
+                    assert_eq!(layout.blocks.last().unwrap().members, [8]);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn overview_preserves_source_slices_and_category_changes() {
         let mut day = Day {
             cards: vec![
@@ -763,7 +832,7 @@ mod tests {
         let overview = day_layout_for(&day, &timeline, 1.0, 620.0);
         assert_eq!(overview.blocks.len(), 2);
         assert_eq!(overview.blocks[0].members, [0, 1]);
-        let detail = day_layout_for(&day, &timeline, 1.3, 620.0);
+        let detail = day_layout_for(&day, &timeline, 2.0, 620.0);
         assert_eq!(detail.blocks.len(), 3);
         assert_eq!(detail.blocks[1].members, [1]);
     }
@@ -777,7 +846,7 @@ mod tests {
         let layout = day_layout_for(&day, &api::Timeline::default(), 1.0, 500.0);
         assert!(layout.total() <= 500.01);
         for b in &layout.blocks {
-            assert!(b.bottom - b.top >= 28.0);
+            assert!((b.bottom - b.top - (b.end - b.start) * layout.scale).abs() < 0.001);
             let mid = (b.start + b.end) * 0.5;
             assert!((layout.minute_at(layout.y_at(mid)) - mid).abs() < 0.001);
         }

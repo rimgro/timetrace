@@ -34,7 +34,8 @@ pub struct AppState {
     pub aside_w: f32,
     /// Scroll the day calendar to the first activity (or now) on the next poll.
     pub day_scroll_pending: bool,
-    jump_minute: Option<f32>,
+    // Day-relative minute and its intended position in the viewport.
+    jump_minute: Option<(f32, f32)>,
     pub picker_month: Option<NaiveDate>,
     pub day_search: TextEdit,
     pub day_query: String,
@@ -229,7 +230,7 @@ impl AppState {
         if self.zoom <= 1.0 {
             self.set_zoom(1.3);
         }
-        self.jump_minute = Some(minute);
+        self.jump_minute = Some(((minute - 240.).rem_euclid(1440.), 32.));
         self.day_scroll_pending = true;
     }
 
@@ -340,7 +341,16 @@ impl AppState {
     }
 
     pub fn zoom_by(&mut self, factor: f32) {
+        let height = self.day_viewport[1];
+        let anchor = self.snapshot.as_ref().map(|snap| {
+            let layout = crate::ui::day_layout_for(&snap.day, &snap.timeline, self.zoom, height);
+            layout.minute_at(self.day_offset.get() + height * 0.5)
+        });
         self.set_zoom(self.zoom * factor);
+        if let Some(minute) = anchor {
+            self.jump_minute = Some((minute, height * 0.5));
+            self.day_scroll_pending = true;
+        }
     }
 
     pub fn set_zoom(&mut self, value: f32) {
@@ -574,18 +584,18 @@ impl AppState {
         }
         if self.day_scroll_pending && self.screen == Screen::Day && self.snapshot.is_some() {
             self.day_scroll_pending = false;
-            let offset = self.jump_minute.take().map_or(0.0, |minute| {
-                ((minute - 240.0).rem_euclid(1440.0) - 5.0).max(0.0)
-            });
-            let y = match &self.snapshot {
-                Some(snap) => crate::ui::day_layout_for(
-                    &snap.day,
-                    &snap.timeline,
-                    self.zoom,
-                    self.day_viewport[1],
-                )
-                .y_at(offset),
-                None => 0.0,
+            let y = match (self.jump_minute.take(), &self.snapshot) {
+                (Some((minute, position)), Some(snap)) => {
+                    let layout = crate::ui::day_layout_for(
+                        &snap.day,
+                        &snap.timeline,
+                        self.zoom,
+                        self.day_viewport[1],
+                    );
+                    (layout.y_at(minute) - position)
+                        .clamp(0., (layout.total() - self.day_viewport[1]).max(0.))
+                }
+                _ => 0.0,
             };
             tx.scroll_to_instant("day-feed", 0.0, y);
             changed = true;

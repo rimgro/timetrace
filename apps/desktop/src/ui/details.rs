@@ -852,8 +852,11 @@ pub(super) fn inspector(s: &AppState, p: &Palette) -> El {
         );
     }
 
-    let mut content = col()
-        .gap(12.0)
+    let mut content = col().gap(12.0);
+    if let Some(list) = group_sources(s, card, p) {
+        content = content.child(section("Внутри блока", p)).child(list);
+    }
+    content = content
         .child(block_header(
             s,
             &card.start,
