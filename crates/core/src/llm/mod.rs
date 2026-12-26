@@ -9,6 +9,7 @@
 pub mod genai_provider;
 mod go;
 pub mod mock;
+mod responses;
 mod zen;
 
 use std::sync::Arc;
@@ -120,6 +121,7 @@ pub fn build(config: &Config) -> Arc<dyn LlmClient> {
     match config.llm.provider.as_str() {
         "mock" => Arc::new(mock::MockLlm::new("mock")),
         "zen" => Arc::new(zen::Zen::new(config.model())),
+        "slava" | "responses" => responses::build(config),
         "go" => {
             let mut cfg = config.clone();
             cfg.llm.api_key_env = Some("OPENCODE_GO_API_KEY".into());

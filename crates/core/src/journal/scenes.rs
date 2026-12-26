@@ -299,6 +299,7 @@ pub(super) async fn analyze(
     if cfg.llm.provider != "mock" && scenes.iter().any(|s| !s.idle) {
         let vision = match cfg.llm.provider.as_str() {
             "zen" => !matches!(cfg.model(), "text-free" | "deepseek-v4.1-flash-free"),
+            "slava" | "responses" => true,
             "go" => [
                 "kimi",
                 "qwen",
@@ -427,4 +428,49 @@ pub(super) async fn analyze(
         });
     }
     Ok((out, model))
+}
+
+#[cfg(test)]
+#[tokio::test]
+#[ignore = "uses SLAVA_API_KEY and consumes API credits"]
+async fn slava_live_grouping() {
+    let mut cfg = Config::default();
+    cfg.llm.provider = "slava".into();
+    cfg.llm.model = "gpt-5.6-luna".into();
+    let client = crate::llm::build(&cfg);
+    let now = Utc::now();
+    let scenes: Vec<_> = [
+        ("Editor", "Timetrace: fix calendar overlap"),
+        ("Browser", "Timetrace: preview calendar overlap fix"),
+        ("Telegram", "Dinner plans with friends"),
+        ("Editor", "Timetrace: test calendar overlap fix"),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(id, (app, text))| {
+        let start = now + Duration::minutes(id as i64 * 3);
+        Scene {
+            id,
+            start,
+            end: start + Duration::minutes(3),
+            context: vec![],
+            text: vec![text.into()],
+            apps: vec![app.into()],
+            changes: 4,
+            media: false,
+            idle: false,
+            inputs: 20,
+            since_input_secs: Some(1),
+            shots: vec![],
+        }
+    })
+    .collect();
+    let (cards, _) = analyze(&scenes, &cfg, client.as_ref()).await.unwrap();
+    assert_eq!(
+        cards
+            .iter()
+            .map(|c| c.category.as_str())
+            .collect::<Vec<_>>(),
+        ["work", "personal", "work"]
+    );
 }

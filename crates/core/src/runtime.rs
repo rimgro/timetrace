@@ -658,7 +658,10 @@ impl Engine {
             }
         }
         if let Some(v) = patch.provider {
-            if matches!(v.as_str(), "mock" | "genai" | "none" | "zen" | "go") {
+            if matches!(
+                v.as_str(),
+                "mock" | "genai" | "none" | "zen" | "go" | "slava" | "responses"
+            ) {
                 cfg.llm.provider = v;
                 restart = true;
             }

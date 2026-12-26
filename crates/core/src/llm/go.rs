@@ -1,6 +1,7 @@
 //! Direct Go Responses API. Never resolve a free alias through a default model.
+use super::responses::{body, output, read};
 use super::*;
-use base64::Engine;
+#[cfg(test)]
 use serde_json::json;
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
@@ -62,46 +63,6 @@ impl FreeGo {
         *cache = Some((Instant::now(), id.clone()));
         Ok(id)
     }
-}
-
-async fn read(request: reqwest::RequestBuilder) -> Result<Value> {
-    let response = request
-        .send()
-        .await
-        .map_err(|e| CoreError::llm(format!("Go: {e}")))?;
-    if !response.status().is_success() {
-        return Err(CoreError::llm(format!("Go: HTTP {}", response.status())));
-    }
-    response
-        .json()
-        .await
-        .map_err(|_| CoreError::llm("Go: неверный формат ответа"))
-}
-
-fn body(id: &str, req: LlmRequest) -> Value {
-    let mut content = vec![json!({"type":"input_text","text":req.user})];
-    if let Some(bytes) = req.jpeg {
-        let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
-        content.push(
-            json!({"type":"input_image","image_url":format!("data:image/jpeg;base64,{encoded}")}),
-        );
-    }
-    json!({"model":id,"store":false,"instructions":req.system,
-        "input":[{"role":"user","content":content}],"max_output_tokens":req.max_tokens,
-        "reasoning":{"effort":"low"}})
-}
-
-fn output(response: &Value) -> Result<String> {
-    response["output"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .flat_map(|item| item["content"].as_array().into_iter().flatten())
-        .find(|part| part["type"] == "output_text")
-        .and_then(|part| part["text"].as_str())
-        .filter(|s| !s.trim().is_empty())
-        .map(str::to_owned)
-        .ok_or_else(|| CoreError::llm("Go: нет текста в ответе"))
 }
 
 #[async_trait]

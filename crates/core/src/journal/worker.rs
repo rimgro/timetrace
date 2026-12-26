@@ -74,12 +74,14 @@ impl Journal {
         if !self.config.journal.enabled {
             return Ok(TickReport::idle(now, now));
         }
-        if matches!(self.config.llm.provider.as_str(), "zen" | "go")
-            && self
-                .db
-                .state_get(&format!("{}_retry_after", self.config.llm.provider))?
-                .and_then(|v| util::parse_ts(&v))
-                .is_some_and(|until| until > now)
+        if matches!(
+            self.config.llm.provider.as_str(),
+            "zen" | "go" | "slava" | "responses"
+        ) && self
+            .db
+            .state_get(&format!("{}_retry_after", self.config.llm.provider))?
+            .and_then(|v| util::parse_ts(&v))
+            .is_some_and(|until| until > now)
         {
             return Ok(TickReport::idle(now, now));
         }
@@ -139,7 +141,10 @@ impl Journal {
         force: bool,
     ) -> Result<TickReport> {
         let _guard = self.gate.lock().await;
-        let use_scenes = matches!(self.config.llm.provider.as_str(), "mock" | "zen" | "go");
+        let use_scenes = matches!(
+            self.config.llm.provider.as_str(),
+            "mock" | "zen" | "go" | "slava" | "responses"
+        );
         let from = if use_scenes {
             start - self.config.capture.continuity()
         } else {
@@ -326,7 +331,11 @@ impl Journal {
                 .map(|i| format!("{}: {}", i.code, i.message))
                 .collect();
             report.error = Some(msg.clone());
-            if matches!(self.config.llm.provider.as_str(), "zen" | "go") && msg.contains("429") {
+            if matches!(
+                self.config.llm.provider.as_str(),
+                "zen" | "go" | "slava" | "responses"
+            ) && msg.contains("429")
+            {
                 self.db.state_set(
                     &format!("{}_retry_after", self.config.llm.provider),
                     &util::ts(Utc::now() + Duration::minutes(30)),

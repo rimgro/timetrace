@@ -1167,7 +1167,7 @@ pub(super) fn settings_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
         .fill(p.panel)
         .border(1.0, p.line)
         .color(p.text)
-        .placeholder("mock | zen | go | genai | none", p.faint)
+        .placeholder("slava | responses | mock | zen | go | genai | none", p.faint)
         .on_edit(|s: &mut AppState| &mut s.settings_provider);
 
     let model_card = settings_card("Модель", &p)
@@ -1194,6 +1194,8 @@ pub(super) fn settings_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
         .child(model_field)
         .child(text("Провайдер").font(SMALL).color(p.muted))
         .child(provider_field)
+        .child(text("slava + gpt-5.6-luna: ключ SLAVA_API_KEY. После сохранения перезапусти приложение.").font(SMALL).color(p.muted))
+        .child(text("responses: llm.baseUrl и llm.apiKeyEnv в config.json.").font(SMALL).color(p.muted))
         .child(text("go + best-free: напрямую по OPENCODE_GO_API_KEY, без CLI.").font(SMALL).color(p.muted))
         .child(text("zen + best-free: скриншоты и текст через OpenCode CLI.").font(SMALL).color(p.muted))
         .child(text("zen + text-free: только текст. mock: локально.").font(SMALL).color(p.muted))

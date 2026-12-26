@@ -109,6 +109,24 @@ seed any date, so a week of screenshots works offline.
 
 ## Real model
 
+For Slava API, set `SLAVA_API_KEY` in the Windows user environment, select
+`slava` and `gpt-5.6-luna` in Settings, save and restart the engine.
+The preset uses `https://lgb.my.to:9443/v1/responses` and only reads that key.
+
+For another OpenAI Responses-compatible gateway, edit the `llm` section of
+`%LOCALAPPDATA%\Timetrace\config.json` and restart:
+
+```json
+{"llm":{"provider":"responses","baseUrl":"https://example.org/v1",
+        "apiKeyEnv":"MY_GATEWAY_KEY","model":"my-model-id"}}
+```
+
+Both providers send scene text and screenshot collages for grouping. Set
+`journal.visionFrames` to `0` for text only. Search the engine log for
+`Responses usage` to see token counts. The optional live smoke test uses
+synthetic scenes and spends API credits:
+`cargo test -p timetrace-core --lib slava_live_grouping -- --ignored`.
+
 Any provider that `genai` supports, through one config knob:
 
 ```jsonc
