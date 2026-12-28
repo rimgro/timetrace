@@ -15,6 +15,7 @@ pub mod journal;
 pub mod llm;
 pub mod model;
 pub mod runtime;
+pub mod signals;
 pub mod snapshot;
 pub mod util;
 

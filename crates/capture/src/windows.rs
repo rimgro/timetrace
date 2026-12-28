@@ -96,6 +96,8 @@ pub fn init_process() {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
 }
 
+pub mod signals;
+
 #[async_trait]
 impl CaptureBackend for WindowsBackend {
     fn name(&self) -> &str {

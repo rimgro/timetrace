@@ -283,7 +283,12 @@ pub fn build_cards(
                 g.category.trim().to_string()
             },
             subcategory: g.subcategory.clone(),
-            facts: g.facts.iter().map(|f| util::clip(f, 120)).take(3).collect(),
+            facts: g
+                .facts
+                .iter()
+                .map(|f| util::clip(f, 240))
+                .take(16)
+                .collect(),
             conversations: g
                 .conversations
                 .iter()
@@ -389,6 +394,7 @@ mod tests {
             categories: vec![],
             intention: None,
             notes: vec![],
+            signals: vec![],
             frames: vec![
                 ev(t0, "Code"),
                 ev(t0 + Duration::minutes(5), "Code"),

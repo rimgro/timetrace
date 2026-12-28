@@ -44,6 +44,11 @@ CREATE TABLE IF NOT EXISTS ui_events (
 );
 CREATE INDEX IF NOT EXISTS idx_ui_events_at ON ui_events(at);
 
+CREATE TABLE IF NOT EXISTS activity_signals (
+    at TEXT PRIMARY KEY,
+    sample TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS capture_events (
     id      INTEGER PRIMARY KEY AUTOINCREMENT,
     at      TEXT NOT NULL,

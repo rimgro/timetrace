@@ -155,9 +155,10 @@ impl Journal {
             .partition_point(|f| f.captured_at < start)
             .saturating_sub(1);
         frames.drain(..skip);
+        let signals = self.db.signals_between(start, end)?;
         let scenes = if use_scenes && !frames.is_empty() {
             let first = frames[0].captured_at;
-            Some(super::scenes::group(
+            let mut scenes = super::scenes::group(
                 &frames,
                 &self.db.capture_events_between(first, end)?,
                 &self.db.input_between(first, end)?,
@@ -165,7 +166,11 @@ impl Journal {
                 start,
                 end,
                 self.db.next_frame(end)?,
-            ))
+            );
+            for scene in &mut scenes {
+                scene.attach(&signals);
+            }
+            Some(scenes)
         } else {
             None
         };
@@ -185,14 +190,17 @@ impl Journal {
         }
 
         let categories = self.db.categories()?;
-        let pack = evidence::build(
+        let mut pack = evidence::build(
             start,
             end,
             &frames,
-            &[],
+            &self.db.input_between(start, end)?,
             &categories,
             self.config.capture.dedupe_hamming,
         );
+        if !use_scenes {
+            pack.signals = crate::signals::runs(&signals, start, end);
+        }
         let hash = util::hash_hex(&serde_json::to_vec(&(
             pack.hash(),
             &scenes,

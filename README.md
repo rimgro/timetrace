@@ -276,6 +276,19 @@ foreground window; `tesseract.exe` is used only as an OCR fallback when UIA
 returns nothing. Capture is per-monitor DPI aware, picks the display under the
 active window, and stores the same WebP snapshots as the macOS build.
 
+Windows also samples activity independently of screen changes, about every
+five seconds. `GET /v1/journal/signals?day=YYYY-MM-DD` returns these samples
+for the journal day. Input counts include key-downs (including repeats), clicks,
+scroll and motion packets, and foreground window switches sampled at 250 ms.
+No key identities, cursor paths or audio recordings are stored by this sampler.
+Core Audio reports apps with a measured output signal and active capture
+sessions; Windows media sessions supply playback state, title and artist when
+available. `null` means unavailable; an empty list means no matching source
+was detected at that instant. A browser process alone cannot identify a tab.
+The journal uses rolling one-minute input totals and compares player metadata
+with screen evidence to describe likely background playback, viewing or calls
+alongside the main task. Raw samples expire with frames.
+
 Cross-build the release folder from WSL or Linux with the MSVC target (no Visual
 Studio needed):
 

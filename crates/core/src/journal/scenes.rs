@@ -25,9 +25,36 @@ pub(super) struct Scene {
     media: bool,
     idle: bool,
     inputs: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    signals: Vec<crate::signals::Run>,
     since_input_secs: Option<u32>,
     #[serde(skip)]
     shots: Vec<(String, u64)>,
+}
+
+impl Scene {
+    pub(super) fn attach(&mut self, samples: &[crate::signals::Sample]) {
+        self.signals = crate::signals::runs(samples, self.start, self.end);
+        for r in &self.signals {
+            if let Some(i) = &r.input {
+                self.inputs += u64::from(i.keys + i.clicks + i.scroll + i.moves + i.switches);
+            }
+        }
+        if self.inputs > 0 {
+            self.idle = false;
+        }
+    }
+
+    fn has_media(&self) -> bool {
+        self.signals.iter().any(|r| {
+            r.media.sound.as_ref().is_some_and(|v| !v.is_empty())
+                || r.media.mic.as_ref().is_some_and(|v| !v.is_empty())
+                || r.media
+                    .players
+                    .as_ref()
+                    .is_some_and(|v| v.iter().any(|p| p.state == "playing"))
+        })
+    }
 }
 
 pub(super) fn group(
@@ -120,6 +147,7 @@ pub(super) fn group(
                 media,
                 idle,
                 inputs: 0,
+                signals: vec![],
                 since_input_secs: None,
                 shots: vec![],
             });
@@ -238,6 +266,8 @@ fn collage(
 
 #[derive(Deserialize, Serialize, Clone)]
 struct Label {
+    #[serde(default)]
+    parallel: Vec<String>,
     first: usize,
     last: usize,
     title: String,
@@ -266,6 +296,7 @@ fn local(s: &Scene) -> Label {
         ("Работа с материалом", "work")
     };
     Label {
+        parallel: vec![],
         first: s.id,
         last: s.id,
         title: if s.idle || subject.is_empty() {
@@ -296,7 +327,7 @@ pub(super) async fn analyze(
 ) -> Result<(Vec<GeneratedCard>, String)> {
     let mut labels: Vec<_> = scenes.iter().map(local).collect();
     let mut model = client.model().to_string();
-    if cfg.llm.provider != "mock" && scenes.iter().any(|s| !s.idle) {
+    if cfg.llm.provider != "mock" && scenes.iter().any(|s| !s.idle || s.has_media()) {
         let vision = match cfg.llm.provider.as_str() {
             "zen" => !matches!(cfg.model(), "text-free" | "deepseek-v4.1-flash-free"),
             "slava" | "responses" => true,
@@ -327,7 +358,34 @@ pub(super) async fn analyze(
             let s = &scenes[id];
             (!s.text.is_empty(), s.changes == 0, !s.media)
         });
-        let mut req = LlmRequest::text_pass(SYSTEM.into(), serde_json::to_string(scenes)?);
+        // A busy application can change audio state on every sample. Keep
+        // screen evidence intact and thin only the model's copy of the runs.
+        let mut payload = serde_json::to_value(scenes)?;
+        let mut user = serde_json::to_string(&payload)?;
+        while user.len() > 64000 {
+            let mut reduced = false;
+            for scene in payload.as_array_mut().unwrap() {
+                if let Some(runs) = scene.get_mut("signals").and_then(|v| v.as_array_mut())
+                    && runs.len() > 1
+                {
+                    let mut index = 0;
+                    runs.retain(|_| {
+                        index += 1;
+                        index % 2 == 1
+                    });
+                    scene["signals_sampled"] = true.into();
+                    reduced = true;
+                }
+            }
+            if !reduced {
+                break;
+            }
+            user = serde_json::to_string(&payload)?;
+        }
+        let mut req = LlmRequest::text_pass(
+            format!("{SYSTEM}\n{}", include_str!("../../prompts/signals.md")),
+            user,
+        );
         if req.user.len() > 64000 {
             return Err(CoreError::journal("Слишком много сцен: уменьшите окно"));
         }
@@ -392,7 +450,8 @@ pub(super) async fn analyze(
     }
     let mut out: Vec<GeneratedCard> = vec![];
     for (s, mut l) in scenes.iter().zip(labels) {
-        if s.idle || (l.category == "idle" && (s.inputs > 0 || s.changes > 0)) {
+        let parallel = std::mem::take(&mut l.parallel);
+        if (s.idle && !s.has_media()) || (l.category == "idle" && (s.inputs > 0 || s.changes > 0)) {
             l = local(s)
         }
         let start = util::ts(s.start);
@@ -403,6 +462,11 @@ pub(super) async fn analyze(
                 && prev.subcategory == l.project
             {
                 prev.end = util::ts(s.end);
+                for fact in parallel {
+                    if !prev.facts.contains(&fact) {
+                        prev.facts.push(fact);
+                    }
+                }
                 if prev.apps.secondary.is_none() {
                     prev.apps.secondary = s
                         .apps
@@ -420,6 +484,7 @@ pub(super) async fn analyze(
             subcategory: l.project,
             category: l.category,
             summary: l.summary,
+            facts: parallel,
             apps: Apps {
                 primary: s.apps.first().cloned(),
                 secondary: s.apps.get(1).cloned(),
@@ -460,6 +525,7 @@ async fn slava_live_grouping() {
             media: false,
             idle: false,
             inputs: 20,
+            signals: vec![],
             since_input_secs: Some(1),
             shots: vec![],
         }

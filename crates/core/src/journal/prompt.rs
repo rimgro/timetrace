@@ -16,7 +16,7 @@ pub const RECAP_SYSTEM: &str = include_str!("../../prompts/journal-recap.md");
 
 pub fn cards_request(pack: &EvidencePack, config: &Config) -> LlmRequest {
     let mut req = LlmRequest::cards(
-        CARDS_SYSTEM.to_string(),
+        cards_system(),
         serde_json::to_string(pack).unwrap_or_default(),
         schema::cards_schema(),
     );
@@ -24,6 +24,13 @@ pub fn cards_request(pack: &EvidencePack, config: &Config) -> LlmRequest {
     req.max_tokens = config.llm.max_tokens;
     req.timeout_secs = config.journal.request_timeout_secs;
     req
+}
+
+fn cards_system() -> String {
+    format!(
+        "{CARDS_SYSTEM}\n{}",
+        include_str!("../../prompts/signals.md").replace("поле parallel", "поле facts")
+    )
 }
 
 pub fn repair_request(
@@ -46,7 +53,7 @@ pub fn repair_request(
         })
         .collect();
     let user = super::validate::repair_user(pack, previous, issues, &cats);
-    let mut req = LlmRequest::cards(CARDS_SYSTEM.to_string(), user, schema::cards_schema());
+    let mut req = LlmRequest::cards(cards_system(), user, schema::cards_schema());
     req.temperature = 0.0;
     req.max_tokens = config.llm.max_tokens;
     req.timeout_secs = config.journal.request_timeout_secs;

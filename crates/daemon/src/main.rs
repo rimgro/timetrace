@@ -255,6 +255,10 @@ async fn run(config: Config, capture: String, no_capture: bool) -> anyhow::Resul
         None
     } else {
         let mut backend = timetrace_capture::build(&capture, &engine.config)?;
+        #[cfg(target_os = "windows")]
+        if backend.name() == "windows" && engine.config.capture.enabled {
+            timetrace_capture::windows::signals::start(engine.clone(), focus_notify.clone());
+        }
         let engine = engine.clone();
         let notify = focus_notify.clone();
         Some(tokio::spawn(async move {

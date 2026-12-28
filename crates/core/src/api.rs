@@ -36,6 +36,7 @@ pub fn router(engine: Arc<Engine>) -> Router {
         .route("/v1/journal/tick", post(tick))
         .route("/v1/journal/runs", get(runs))
         .route("/v1/journal/timeline", get(timeline))
+        .route("/v1/journal/signals", get(signals))
         .route("/v1/categories", get(categories))
         .route("/v1/settings", get(settings).patch(update_settings))
         .route("/v1/focus", get(focus))
@@ -161,6 +162,15 @@ async fn week_dashboard(
 ) -> Result<Json<WeekDashboard>, CoreError> {
     let end = day_or_today(&engine, q.end.as_deref())?;
     Ok(Json(engine.week_dashboard(end)?))
+}
+
+async fn signals(
+    State(engine): State<Arc<Engine>>,
+    Query(q): Query<DayQuery>,
+) -> Result<Json<Vec<crate::signals::Sample>>, CoreError> {
+    let day = day_or_today(&engine, q.day.as_deref())?;
+    let (start, end) = engine.clock().bounds(day);
+    Ok(Json(engine.db.signals_between(start, end)?))
 }
 
 async fn timeline(

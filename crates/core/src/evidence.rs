@@ -52,6 +52,8 @@ pub struct EvidencePack {
     pub intention: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub signals: Vec<crate::signals::Run>,
     pub frames: Vec<FrameEvidence>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gaps: Vec<Span>,
@@ -169,6 +171,7 @@ pub fn build(
             .collect(),
         intention: None,
         notes: vec![],
+        signals: vec![],
         frames: vec![],
         gaps: vec![],
         observed_minutes: 0,

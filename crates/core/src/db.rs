@@ -50,7 +50,7 @@ impl Db {
         &self.path
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
+    pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -401,6 +401,10 @@ impl Db {
     pub fn delete_frames_before(&self, cutoff: DateTime<Utc>) -> Result<usize> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM activity_signals WHERE at < ?1",
+            [util::ts(cutoff)],
+        )?;
         let ids: Vec<String> = {
             let mut stmt = tx.prepare("SELECT id FROM frames WHERE captured_at < ?1")?;
             let rows = stmt.query_map(params![util::ts(cutoff)], |r| r.get::<_, String>(0))?;
