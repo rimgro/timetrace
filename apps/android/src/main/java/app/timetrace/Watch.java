@@ -28,6 +28,13 @@ public class Watch extends AccessibilityService {
   boolean reading;
   int revision;
   int blockedWindow;
+  final BlockGate gate = new BlockGate();
+  final Runnable confirm =
+      () -> {
+        if (active && this.overlay == null) inspect();
+      };
+  boolean readAgain;
+  String blockedRule;
   String launcher;
   final Runnable timeout = this::leave;
 
@@ -89,12 +96,14 @@ public class Watch extends AccessibilityService {
     boolean removed =
         Build.VERSION.SDK_INT >= 28
             && e.getEventType() == AccessibilityEvent.TYPE_WINDOWS_CHANGED
-            && e.getWindowId() == blockedWindow
             && (e.getWindowChanges() & AccessibilityEvent.WINDOWS_CHANGE_REMOVED) != 0;
-    if (overlay != null && (switched || removed)) {
-      passes.leave(app, SystemClock.elapsedRealtime());
+    if (switched || (removed && overlay != null && e.getWindowId() == blockedWindow)) {
+      if (overlay != null) passes.leave(app, SystemClock.elapsedRealtime());
       reset();
-      return;
+    } else if (overlay == null
+        && (removed || e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)) {
+      // Discard any foreground read that started before the transition.
+      revision++;
     }
     inspect();
   }
@@ -166,7 +175,14 @@ public class Watch extends AccessibilityService {
       reset();
       return;
     }
-    if (reading) return;
+    if (overlay != null && granted(blockedRule)) {
+      dismiss();
+      return;
+    }
+    if (reading) {
+      readAgain = true;
+      return;
+    }
     reading = true;
     int version = revision;
     String previous = host;
@@ -179,8 +195,9 @@ public class Watch extends AccessibilityService {
             if (watching) {
               // The focused window may be our own editor. Inspect the application below it instead.
               for (AccessibilityWindowInfo win : getWindows()) {
-                if (win.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
-                if (win.getId() == target && !win.isInPictureInPictureMode()) return;
+                if (win.getType() != AccessibilityWindowInfo.TYPE_APPLICATION
+                    || win.isInPictureInPictureMode()) continue;
+                if (win.getId() == target) return;
                 break;
               }
               handler.post(
@@ -193,11 +210,14 @@ public class Watch extends AccessibilityService {
               return;
             }
             AccessibilityNodeInfo root = getRootInActiveWindow();
-            if (root == null || root.getPackageName() == null) {
+            if (root == null
+                || root.getPackageName() == null
+                || !foregroundWindow(root.getWindowId())) {
               handler.post(
                   () -> {
                     if (version == revision) {
                       last = 0;
+                      gate.cancel();
                       pausePass();
                     }
                   });
@@ -222,10 +242,35 @@ public class Watch extends AccessibilityService {
                 });
           } catch (RuntimeException e) {
             android.util.Log.w("Timetrace", "Window unavailable", e);
+            handler.post(
+                () -> {
+                  if (version == revision) reset();
+                });
           } finally {
-            handler.post(() -> reading = false);
+            handler.post(
+                () -> {
+                  reading = false;
+                  if (readAgain && active) {
+                    readAgain = false;
+                    inspect();
+                  }
+                });
           }
         });
+  }
+
+  boolean foregroundWindow(int id) {
+    for (AccessibilityWindowInfo window : getWindows()) {
+      if (window.getId() == id)
+        return window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION
+            && window.isFocused()
+            && !window.isInPictureInPictureMode();
+    }
+    return false;
+  }
+
+  boolean granted(String rule) {
+    return rule != null && passes.allows(app, rule.startsWith("@") ? host : "");
   }
 
   void observe(String pkg, String site, int window, boolean eligible) {
@@ -266,7 +311,7 @@ public class Watch extends AccessibilityService {
       int limit = db.limit(rule);
       if (elapsed > 0 && usage.containsKey(rule)) usage.put(rule, usage.get(rule) + elapsed);
       int used = usage.computeIfAbsent(rule, db::used);
-      if (passes.allows(app, rule.startsWith("@") ? host : "")) continue;
+      if (granted(rule)) continue;
       if (limit < 0) {
         blocked = rule;
         break;
@@ -275,10 +320,14 @@ public class Watch extends AccessibilityService {
         if (blocked == null || rule.startsWith("@")) blocked = rule;
       }
     }
-    if (blocked != null) {
+    if (gate.ready(window, app, host, blocked, granted(blocked), now)) {
       pausePass();
       blockedWindow = window;
+      blockedRule = blocked;
       ask(blocked);
+    } else if (blocked != null) {
+      handler.removeCallbacks(confirm);
+      handler.postDelayed(confirm, BlockGate.SETTLE_MS);
     } else if (eligible) shots.tick(this, window, now);
   }
 
@@ -291,6 +340,9 @@ public class Watch extends AccessibilityService {
 
   void dismiss() {
     revision++;
+    gate.cancel();
+    blockedRule = null;
+    handler.removeCallbacks(confirm);
     handler.removeCallbacks(timeout);
     LinearLayout current = overlay;
     if (current == null) return;

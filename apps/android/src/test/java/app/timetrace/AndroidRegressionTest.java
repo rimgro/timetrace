@@ -8,6 +8,36 @@ import org.junit.Test;
 
 public class AndroidRegressionTest {
   @Test
+  public void resumeWithTenMinutesLeftNeverShowsEvenOneFrame() {
+    Passes passes = new Passes(Collections.emptyMap(), (k, v) -> {});
+    BlockGate gate = new BlockGate();
+    passes.grant("video", "", 900000);
+    for (int t = 0; t < 300000; t += 1000) passes.foreground("video", "", t);
+    passes.foreground("home", "", 300000);
+    for (int t = 0; t < 600000; t += 500) {
+      long now = 3600000L + t;
+      passes.foreground("video", "", now);
+      assertTrue(passes.allows("video", ""));
+      assertFalse(gate.ready(12, "video", "", ":video", passes.allows("video", ""), now));
+    }
+    passes.foreground("video", "", 4200000);
+    assertFalse(passes.allows("video", ""));
+    assertFalse(gate.ready(12, "video", "", ":video", false, 4200000));
+    assertTrue(gate.ready(12, "video", "", ":video", false, 4200300));
+  }
+
+  @Test
+  public void transitionsAndLateGrantsCancelPendingOverlay() {
+    BlockGate gate = new BlockGate();
+    assertFalse(gate.ready(1, "video", "", ":video", false, 100));
+    assertFalse(gate.ready(2, "video", "", ":video", false, 400));
+    assertFalse(gate.ready(2, "video", "", ":video", true, 700));
+    assertFalse(gate.ready(2, "video", "", ":video", false, 1000));
+    gate.cancel();
+    assertFalse(gate.ready(2, "video", "", ":video", false, 1300));
+  }
+
+  @Test
   public void minuteSurvivesHomeSleepAndServiceRestart() {
     Map<String, Long> saved = new HashMap<>();
     Passes passes = new Passes(saved, saved::put);
