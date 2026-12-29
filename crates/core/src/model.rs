@@ -614,6 +614,8 @@ pub struct TimelineSpan {
 #[serde(rename_all = "camelCase")]
 pub struct DayJournal {
     pub day: NaiveDate,
+    #[serde(default)]
+    pub groups: Vec<CalendarGroup>,
     pub cards: Vec<ActivityCard>,
     pub recap: Option<Recap>,
     pub categories: Vec<Category>,
@@ -621,6 +623,13 @@ pub struct DayJournal {
     pub distraction_minutes: u32,
     #[serde(default)]
     pub stats: DayStats,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CalendarGroup {
+    pub ids: Vec<Id>,
+    pub task: String,
+    pub session: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

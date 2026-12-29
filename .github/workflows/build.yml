@@ -39,6 +39,9 @@ jobs:
       - name: Build desktop client
         working-directory: apps/desktop
         run: cargo build --release
+      - name: Test calendar layout
+        working-directory: apps/desktop
+        run: cargo test --release ui::calendar
       - name: Stage and zip
         shell: pwsh
         run: |

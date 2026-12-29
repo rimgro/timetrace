@@ -41,7 +41,8 @@ pub(super) fn statistics_panel(s: &AppState, day: &Day, p: &Palette) -> El {
     let timeline = snap.map(|x| &x.timeline);
     let stats = &day.stats;
     let recorded = stats.active_minutes + day.distraction_minutes + stats.idle_minutes;
-    let count = day.cards.len() + timeline.map_or(0, |t| visible_spans(t).count());
+    let count = day.cards.iter().filter(|c| active_card(day, c)).count()
+        + timeline.map_or(0, |t| visible_spans(t).count());
     let noun = match (count % 100, count % 10) {
         (11..=14, _) => "записей",
         (_, 1) => "запись",
@@ -458,7 +459,7 @@ pub(super) fn section(title: &str, p: &Palette) -> El {
 pub(super) fn block_header(s: &AppState, start: &str, end: &str, minutes: u32, p: &Palette) -> El {
     let mut blocks = Vec::new();
     if let Some(snap) = &s.snapshot {
-        for card in &snap.day.cards {
+        for card in snap.day.cards.iter().filter(|c| active_card(&snap.day, c)) {
             blocks.push((offset_minutes(&card.start), Some(&card.id), None));
         }
         for span in visible_spans(&snap.timeline) {

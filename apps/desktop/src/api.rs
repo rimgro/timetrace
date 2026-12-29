@@ -310,12 +310,20 @@ pub struct CardLines {
 #[serde(default, rename_all = "camelCase")]
 pub struct Day {
     pub day: String,
+    pub groups: Vec<CalendarGroup>,
     pub cards: Vec<Card>,
     pub recap: Option<Recap>,
     pub categories: Vec<Category>,
     pub active_minutes: u32,
     pub distraction_minutes: u32,
     pub stats: Stats,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CalendarGroup {
+    pub ids: Vec<String>,
+    pub task: String,
+    pub session: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

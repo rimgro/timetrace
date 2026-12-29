@@ -74,6 +74,8 @@ impl Journal {
         if !self.config.journal.enabled {
             return Ok(TickReport::idle(now, now));
         }
+        self.db
+            .finalize_before(now - Duration::minutes(self.config.journal.trailing_minutes))?;
         if matches!(
             self.config.llm.provider.as_str(),
             "zen" | "go" | "slava" | "responses"
@@ -84,6 +86,30 @@ impl Journal {
             .is_some_and(|until| until > now)
         {
             return Ok(TickReport::idle(now, now));
+        }
+
+        let len = self.window_len();
+        let latest = align_down(now, len) - len;
+        let mut start = self
+            .db
+            .state_get("cursor")?
+            .and_then(|s| util::parse_ts(&s))
+            .unwrap_or(latest);
+        // Jump over sleep, retaining the tail of a frame crossing a window boundary.
+        if start < latest {
+            let next = self
+                .db
+                .next_frame(start - self.config.capture.continuity())?;
+            start = start.max(next.map_or(latest, |t| align_down(t, len).min(latest)));
+            self.db.state_set("cursor", &util::ts(start))?;
+        }
+        // Give the latest complete window one turn before retries and backlog.
+        if start <= latest && self.db.window_by_span(latest, latest + len)?.is_none() {
+            let report = self.process_window(latest, latest + len, now).await?;
+            if start == latest {
+                self.db.state_set("cursor", &util::ts(latest + len))?;
+            }
+            return Ok(report);
         }
 
         // A provider error or a crash must not leave a permanent hole. Retry the
@@ -97,26 +123,15 @@ impl Journal {
                 .await;
         }
 
-        let cursor = self
-            .db
-            .state_get("cursor")?
-            .and_then(|s| util::parse_ts(&s));
-
-        let mut start = match cursor {
-            Some(c) => c,
-            None => align_down(now - self.window_len(), self.window_len()),
-        };
-        let len = self.window_len();
-        let mut end = start + len;
+        let end = start + len;
 
         if end > now {
+            if self.config.llm.provider != "mock" && self.llm.ready() {
+                if let Err(e) = self.refresh_groups(now).await {
+                    tracing::warn!("calendar groups: {e}");
+                }
+            }
             return Ok(TickReport::idle(start, end));
-        }
-
-        // Never loop over a long idle stretch one window per tick.
-        if now - end > Duration::days(2) {
-            start = align_down(now - len, len);
-            end = start + len;
         }
 
         let report = self.process_window(start, end, now).await?;
@@ -637,6 +652,103 @@ mod tests {
             visual_hash: 0,
             elements: vec![],
         }
+    }
+
+    #[tokio::test]
+    async fn wake_skips_empty_night_and_processes_latest_before_backlog() {
+        let db = Arc::new(Db::in_memory().unwrap());
+        let now = Utc.with_ymd_and_hms(2026, 12, 29, 10, 56, 0).unwrap();
+        let wake = now - Duration::minutes(46);
+        db.state_set("cursor", &util::ts(now - Duration::hours(12)))
+            .unwrap();
+        for at in [wake, now - Duration::minutes(15)] {
+            db.insert_frame(&frame(at, "Code", "project"), &[]).unwrap();
+        }
+        let cfg = Config::default();
+        let journal = Journal::new(db.clone(), Arc::new(cfg.clone()), llm::build(&cfg));
+        let fresh = journal.tick(now).await.unwrap();
+        assert_eq!(fresh.window_start, now - Duration::minutes(26));
+        assert_eq!(fresh.cards, 1);
+        let older = journal.tick(now).await.unwrap();
+        assert_eq!(older.window_start, now - Duration::minutes(56));
+        assert_eq!(older.cards, 1);
+        journal.tick(now + Duration::hours(1)).await.unwrap();
+        assert!(
+            db.cards_between(wake, now)
+                .unwrap()
+                .iter()
+                .all(|c| c.state == CardState::Final)
+        );
+    }
+
+    #[tokio::test]
+    async fn preview_keeps_one_run_across_app_changes_and_excludes_analyzed_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = crate::Engine::open(Config {
+            data_dir: dir.path().to_owned(),
+            ..Default::default()
+        })
+        .unwrap();
+        let t = Utc.with_ymd_and_hms(2025, 1, 1, 10, 0, 0).unwrap();
+        for (s, app) in [(0, "A"), (300, "B"), (620, "C"), (940, "D"), (1030, "E")] {
+            engine
+                .db
+                .insert_frame(&frame(t + Duration::seconds(s), app, "work"), &[])
+                .unwrap();
+        }
+        let day = engine.clock().day_of(t);
+        let raw = || {
+            engine
+                .day_timeline(day)
+                .unwrap()
+                .spans
+                .into_iter()
+                .filter(|s| s.kind == "raw")
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(raw().len(), 1);
+        let end = t + Duration::minutes(15);
+        engine.journal.process_window(t, end, end).await.unwrap();
+        let remaining = raw();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].start, end);
+        assert_eq!(remaining[0].app.as_deref(), Some("E"));
+    }
+
+    #[tokio::test]
+    async fn idle_player_is_visible_only_during_playback() {
+        use crate::signals::{Media, Player, Sample};
+        let db = Arc::new(Db::in_memory().unwrap());
+        let cfg = Config::default();
+        let journal = Journal::new(db.clone(), Arc::new(cfg.clone()), llm::build(&cfg));
+        let start = Utc.with_ymd_and_hms(2026, 12, 29, 10, 0, 0).unwrap();
+        for (i, state) in ["playing", "paused"].iter().enumerate() {
+            let at = start + Duration::minutes(i as i64 * 3);
+            let mut f = frame(at, "VLC", "movie");
+            f.idle = true;
+            db.insert_frame(&f, &[]).unwrap();
+            db.insert_signal(&Sample {
+                at,
+                foreground: "VLC".into(),
+                input: None,
+                media: Media {
+                    players: Some(vec![Player {
+                        app: "VLC".into(),
+                        state: state.to_string(),
+                        title: "Movie".into(),
+                        artist: String::new(),
+                    }]),
+                    ..Default::default()
+                },
+            })
+            .unwrap();
+        }
+        let end = start + Duration::minutes(15);
+        journal.process_window(start, end, end).await.unwrap();
+        let cards = db.cards_between(start, end).unwrap();
+        assert_eq!(cards.len(), 2);
+        assert_eq!(cards[0].category, "personal");
+        assert_eq!(cards[1].category, "idle");
     }
 
     #[tokio::test]

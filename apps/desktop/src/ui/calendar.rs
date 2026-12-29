@@ -6,7 +6,12 @@ pub(super) fn visible_spans(timeline: &api::Timeline) -> impl Iterator<Item = &S
     timeline
         .spans
         .iter()
-        .filter(|span| span.kind != "card" && minutes_between(&span.start, &span.end) >= 5)
+        .filter(|span| span.kind == "raw" && !span.idle)
+}
+
+pub(super) fn active_card(day: &Day, c: &Card) -> bool {
+    let id = c.display_category();
+    id != "idle" && !day.categories.iter().any(|k| k.id == id && k.is_idle)
 }
 
 const DAY_START_MIN: f32 = 4.0 * 60.0;
@@ -146,17 +151,38 @@ pub fn day_layout_for(day: &Day, timeline: &api::Timeline, zoom: f32, height: f3
         .cards
         .iter()
         .enumerate()
+        .filter(|(_, c)| active_card(day, c))
         .map(|(i, c)| Block::new(Item::Card(i), &c.start, &c.end))
         .chain(
             timeline
                 .spans
                 .iter()
                 .enumerate()
-                .filter(|(_, s)| s.kind != "card" && minutes_between(&s.start, &s.end) >= 5)
+                .filter(|(_, s)| s.kind == "raw" && !s.idle)
                 .map(|(i, s)| Block::new(Item::Span(i), &s.start, &s.end)),
         )
         .collect();
+    // The day and timeline are fetched separately. A stale preview must
+    // never paint over a card that finished between the two requests.
+    let covered: Vec<_> = day
+        .cards
+        .iter()
+        .map(|c| (offset_minutes(&c.start), offset_minutes(&c.end)))
+        .collect();
+    blocks.retain(|b| {
+        !matches!(b.item, Item::Span(_))
+            || !covered
+                .iter()
+                .any(|&(from, to)| from < b.end && (to > b.start || to < from))
+    });
     blocks.sort_by(|a, b| a.start.total_cmp(&b.start));
+    let mut cursor = 0_f32;
+    blocks.retain_mut(|b| {
+        b.start = b.start.max(cursor);
+        cursor = cursor.max(b.end);
+        b.weight = b.len();
+        b.len() > 0.
+    });
     let mut start = blocks.first().map_or(1440.0, |b| b.start);
     let mut end = blocks.iter().map(|b| b.end).fold(0.0, f32::max);
     for event in &timeline.events {
@@ -167,7 +193,7 @@ pub fn day_layout_for(day: &Day, timeline: &api::Timeline, zoom: f32, height: f3
     start = start.min(end);
     let fit = ((height - 2. * EDGE).max(1.) / (end - start).max(1.)).min(2.5);
     let scale = (fit * zoom.max(1.)).min(MAX_SCALE);
-    let mut blocks = grouping::visible(day, timeline, blocks, scale);
+    let mut blocks = grouping::visible(day, timeline, blocks, scale, zoom);
     for b in &mut blocks {
         b.top = EDGE + (b.start - start) * scale;
         b.bottom = EDGE + (b.end - start) * scale;
@@ -282,32 +308,9 @@ pub fn activity_feed(s: &AppState, day: &Day, timeline: &api::Timeline, p: &Pale
     }
     let query = s.day_query.to_lowercase();
     let tokens: Vec<_> = query.split_whitespace().collect();
-    let mut previous = EDGE;
     let mut last_label = -20.;
-    // Gaps come from frame timestamps and can overlap journal boundaries.
-    // Paint these first so they never cover a recorded activity.
     let mut cards = Vec::new();
     for b in &layout.blocks {
-        let gap = b.top - previous;
-        if gap >= 18.0 {
-            let label = periods
-                .iter()
-                .find(|period| (layout.y_at(period.end.unwrap_or(end)) - b.top).abs() < 1.0)
-                .map_or("Без данных", |period| {
-                    event_meta(&period.kind, p).2
-                });
-            cal = cal.child(
-                row()
-                    .pin(Some(left), Some(previous), Some(right), None)
-                    .h(gap - 2.0)
-                    .center_y()
-                    .gap(6.0)
-                    .child(el().grow(1.0).h(1.0).fill(p.line))
-                    .child(text(label).font(NUM).color(p.muted))
-                    .child(el().grow(1.0).h(1.0).fill(p.line)),
-            );
-        }
-        previous = previous.max(b.bottom);
         let locked = periods.iter().any(|e| {
             e.kind == "screen_locked" && e.start <= b.start && e.end.unwrap_or(end) >= b.end
         });
@@ -331,7 +334,7 @@ pub fn activity_feed(s: &AppState, day: &Day, timeline: &api::Timeline, p: &Pale
         }
         let placed = block
             .pin(Some(left), Some(b.top), Some(right), None)
-            .h((b.bottom - b.top).max(0.0));
+            .h((b.bottom - b.top - 2.).max(0.0));
         if matches!(b.item, Item::Card(_)) {
             cards.push(placed);
         } else {
@@ -415,7 +418,7 @@ pub(super) fn group_sources(s: &AppState, card: &Card, p: &Palette) -> Option<El
         return None;
     };
     let main = &day.cards[i];
-    let (title, _, _) = grouping::describe(day, group, main);
+    let title = grouping::title(day, group, main);
     let mut list = col()
         .gap(4.)
         .child(text(title).font(SMALL).color(p.text).wrap());
@@ -491,7 +494,6 @@ pub fn matches_day(s: &AppState, day: &Day, card: &Card) -> bool {
 fn calendar_card(s: &AppState, day: &Day, block: &Block, locked: bool, p: &Palette) -> El {
     let h = block.bottom - block.top;
     let members = || block.members.iter().map(|&i| &day.cards[i]);
-    let grouped = block.members.len() > 1;
     let active = members().find(|c| Some(&c.id) == s.selected_card.as_ref());
     let Item::Card(i) = block.item else {
         unreachable!()
@@ -510,7 +512,7 @@ fn calendar_card(s: &AppState, day: &Day, block: &Block, locked: bool, p: &Palet
     let category = card.display_category();
     let color = category_color(Some(day), category, p);
     let name = category_name(Some(day), category);
-    let (title, summary, switches) = grouping::describe(day, block, card);
+    let title = grouping::title(day, block, card);
     let times = format!("{}–{}", state::hhmm(&first.start), state::hhmm(&last.end));
     let duration = if block.len() < 1. {
         "< 1 мин".into()
@@ -532,22 +534,11 @@ fn calendar_card(s: &AppState, day: &Day, block: &Block, locked: bool, p: &Palet
                 .min_w(0.0)
                 .truncate(),
         );
-    if grouped {
-        header = header.child(
-            text(format!("×{}", block.members.len()))
-                .font(NUM)
-                .color(p.muted)
-                .help("Исходные записи в боковой панели"),
-        );
-    }
     if locked || members().any(|c| c.user_locked) {
         header = header.child(icon(&ICON_LOCK, 13.0).color(p.muted));
     }
-    if h < 50.0 && s.day_viewport[0] > 451.0 {
-        header = header.child(text(&times).font(CLOCK).color(p.muted));
-    }
     header = header.child(text(&duration).font(CLOCK).color(p.muted));
-    let mut body = col()
+    let body = col()
         .grow(1.0)
         .min_w(0.0)
         .h_full()
@@ -556,62 +547,6 @@ fn calendar_card(s: &AppState, day: &Day, block: &Block, locked: bool, p: &Palet
         .px(if narrow { 10.0 } else { 13.0 })
         .gap(2.0)
         .child(header);
-    if h >= 50.0 {
-        let mut meta = times.clone();
-        if !app.is_empty() && app != "—" {
-            meta.push_str(" · ");
-            meta.push_str(app);
-        }
-        if !switches.is_empty() {
-            meta.push_str(&format!(" · Переключения: {switches}"));
-        }
-        if locked {
-            meta.push_str(" · Экран заблокирован");
-        }
-        body = body.child(text(meta).font(CLOCK).color(p.muted).truncate().w_full());
-    }
-    if h >= 78.0 {
-        body = body.child(text(summary).font(SMALL).color(p.muted).truncate().w_full());
-    }
-    if grouped && h >= 100. {
-        for c in members().take(((h - 78.) / 21.) as usize) {
-            body = body.child(
-                row()
-                    .center_y()
-                    .gap(6.)
-                    .child(dot(category_color(Some(day), c.display_category(), p), 5.))
-                    .child(text(state::hhmm(&c.start)).font(CLOCK).color(p.muted))
-                    .child(
-                        text(c.display_title())
-                            .font(SMALL)
-                            .color(p.muted)
-                            .grow(1.)
-                            .min_w(0.)
-                            .truncate(),
-                    ),
-            );
-        }
-    } else if h >= 110.0 {
-        body = body.child(
-            row()
-                .center_y()
-                .gap(5.0)
-                .child(dot(color, 5.0))
-                .child(text(&name).font(CLOCK).color(p.muted).truncate()),
-        );
-    }
-    if !grouped
-        && h >= 150.0
-        && let Some(note) = card.distractions.first()
-    {
-        body = body.child(
-            text(format!("Отвлечение · {}", note.title))
-                .font(SMALL)
-                .color(p.muted)
-                .truncate()
-                .w_full(),
-        );
-    }
     let wash = if active || selected {
         0.20
     } else if p.bg.luminance() < 0.5 {
@@ -619,19 +554,16 @@ fn calendar_card(s: &AppState, day: &Day, block: &Block, locked: bool, p: &Palet
     } else {
         0.10
     };
-    let draft = card.state == "provisional";
     let stroke = if selected {
         p.text
     } else if active {
         color.mix(p.text, 0.15)
-    } else if draft {
-        color
     } else {
         p.bg.mix(color, 0.2)
     };
     let minute = minutes_of_day(&first.start);
     let zoom_factor = (s.day_viewport[1] * 0.8 / h.max(1.)).max(1.3);
-    let mut block = el()
+    let block = el()
         .key(format!("card-{id}"))
         .radius(R_SM)
         .clip_rounded(R_SM)
@@ -657,13 +589,7 @@ fn calendar_card(s: &AppState, day: &Day, block: &Block, locked: bool, p: &Palet
             s.jump_to_minute(minute);
         });
     if h < 22. {
-        return block
-            .radius(0.)
-            .clip_rounded(0.)
-            .fill(color.alpha(if matches { 0.65 } else { 0.18 }));
-    }
-    if draft {
-        block = block.border_dash(3.0, 3.0);
+        return block;
     }
     block.child(
         row()
@@ -671,18 +597,15 @@ fn calendar_card(s: &AppState, day: &Day, block: &Block, locked: bool, p: &Palet
             .w_full()
             .h_full()
             .min_h(0.0)
-            .child(el().w(3.0).h_full().fill(color))
             .child(body),
     )
 }
 
 fn calendar_span(s: &AppState, span: &Span, tokens: &[&str], p: &Palette, height: f32) -> El {
-    let title = if span.kind == "gap" {
-        "Нет наблюдений".to_string()
-    } else if span.title.trim().is_empty() {
-        "Не разобрано".to_string()
+    let title = if span.title.trim().is_empty() {
+        "Предпросмотр".to_string()
     } else {
-        format!("Не разобрано · {}", span.title)
+        span.title.clone()
     };
     let active = s
         .selected_span
@@ -804,7 +727,7 @@ mod tests {
             }
             day.cards
                 .push(card(570 + slices * 3, 630, "Календарь Timetrace"));
-            for z in [1., 3., 12.] {
+            for z in [1., 3.] {
                 let layout = day_layout_for(&day, &api::Timeline::default(), z, 620.);
                 if slices == 1 {
                     assert_eq!(layout.blocks.len(), 1);
@@ -814,6 +737,75 @@ mod tests {
                     assert_eq!(layout.blocks.last().unwrap().members, [8]);
                 }
             }
+            let detail = day_layout_for(&day, &api::Timeline::default(), 12., 620.);
+            assert_eq!(detail.blocks.len(), day.cards.len());
+        }
+    }
+
+    #[test]
+    fn model_session_expands_into_named_tasks_then_originals() {
+        let mut day = Day::default();
+        for i in 0..4 {
+            let mut c = card(540 + i * 15, 555 + i * 15, "Исходник");
+            c.id = i.to_string();
+            day.cards.push(c);
+        }
+        for (i, name) in ["Макет", "Вёрстка"].iter().enumerate() {
+            day.groups.push(api::CalendarGroup {
+                ids: vec![(2 * i).to_string(), (2 * i + 1).to_string()],
+                task: name.to_string(),
+                session: "Календарь".into(),
+            });
+        }
+        let titles = |zoom| {
+            day_layout_for(&day, &api::Timeline::default(), zoom, 620.)
+                .blocks
+                .iter()
+                .map(|b| grouping::title(&day, b, &day.cards[b.members[0]]))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(titles(1.), ["Календарь"]);
+        assert_eq!(titles(1.5), ["Макет", "Вёрстка"]);
+        assert_eq!(titles(4.5), ["Исходник"; 4]);
+    }
+
+    #[test]
+    fn no_idle_gaps_or_stale_previews_over_cards() {
+        let mut day = Day {
+            cards: vec![
+                card(540, 570, "A"),
+                card(565, 580, "B"),
+                card(580, 620, "Idle"),
+            ],
+            ..Default::default()
+        };
+        day.cards[2].category = "idle".into();
+        let mut timeline = api::Timeline::default();
+        for kind in ["gap", "raw"] {
+            timeline.spans.push(Span {
+                kind: kind.into(),
+                start: day.cards[0].start.clone(),
+                end: day.cards[2].end.clone(),
+                ..Default::default()
+            });
+        }
+        for zoom in [1., 1.5, 3., 4.5] {
+            let layout = day_layout_for(&day, &timeline, zoom, 620.);
+            assert!(layout.blocks.windows(2).all(|p| p[0].bottom <= p[1].top));
+            assert_eq!(
+                layout
+                    .blocks
+                    .iter()
+                    .flat_map(|b| b.members.clone())
+                    .collect::<Vec<_>>(),
+                [0, 1]
+            );
+            assert!(
+                layout
+                    .blocks
+                    .iter()
+                    .all(|b| matches!(b.item, Item::Card(_)))
+            );
         }
     }
 

@@ -43,6 +43,7 @@ fn topics(c: &Card) -> Vec<String> {
 
 struct Context<'a> {
     day: &'a Day,
+    labels: Vec<Option<usize>>,
     keywords: Vec<Vec<String>>,
     events: Vec<f32>,
 }
@@ -81,12 +82,10 @@ impl Context<'_> {
     }
 
     fn adjacent(&self, a: &Block, b: &Block) -> bool {
-        let (Item::Card(i), Item::Card(j)) = (a.item, b.item) else {
+        let (Item::Card(_), Item::Card(_)) = (a.item, b.item) else {
             return false;
         };
-        let idle = |i: usize| self.day.cards[i].display_category() == "idle";
-        idle(i) == idle(j)
-            && (0.0..5.0).contains(&(b.start - a.end))
+        (0.0..5.0).contains(&(b.start - a.end))
             && !self.events.iter().any(|t| (a.end..=b.start).contains(t))
     }
 
@@ -95,6 +94,13 @@ impl Context<'_> {
             return false;
         };
         let (x, y) = (&self.day.cards[i], &self.day.cards[j]);
+        if kind != Kind::Activity
+            && let (Some(left), Some(right)) = (self.labels[i], self.labels[j])
+        {
+            return left == right
+                || (kind == Kind::Session
+                    && self.day.groups[left].session == self.day.groups[right].session);
+        }
         if x.display_category() != y.display_category() {
             return false;
         }
@@ -146,11 +152,17 @@ impl Context<'_> {
         for b in input {
             if let Some(a) = out.last_mut()
                 && self.adjacent(a, &b)
-                && self.related(a, &b, kind)
+                && (self.related(a, &b, kind)
+                    || (kind == Kind::Session
+                        && a.len().min(b.len()) < 20.
+                        && a.len() + b.len() <= 90.
+                        && a.members.iter().chain(&b.members).all(|&i| {
+                            self.labels[i].is_none() && self.day.cards[i].user_category.is_none()
+                        })))
                 && match kind {
                     Kind::Activity => a.len() < 12. && (a.len() <= 5. || b.len() <= 5.),
-                    Kind::Task => a.len() < 55.,
-                    Kind::Session => a.len() < 180.,
+                    Kind::Task => b.end - a.start <= 60.,
+                    Kind::Session => b.end - a.start <= 180.,
                 }
             {
                 a.append(b, kind);
@@ -281,11 +293,15 @@ impl Block {
         }
     }
 
-    fn reveal(self, scale: f32, visible: &mut Vec<Block>) {
+    fn reveal(self, scale: f32, zoom: f32, visible: &mut Vec<Block>) {
         let room = if self.kind == Kind::Session { 28. } else { 36. };
-        if !self.children.is_empty() && self.children.iter().all(|c| c.len() * scale >= room) {
+        let expand = zoom >= 1.5;
+        if !self.children.is_empty()
+            && expand
+            && self.children.iter().all(|c| c.len() * scale >= room)
+        {
             for child in self.children {
-                child.reveal(scale, visible);
+                child.reveal(scale, zoom, visible);
             }
         } else {
             visible.push(self);
@@ -298,69 +314,77 @@ pub(super) fn visible(
     timeline: &api::Timeline,
     blocks: Vec<Block>,
     scale: f32,
+    zoom: f32,
 ) -> Vec<Block> {
+    if zoom >= 4.5 || scale >= MAX_SCALE {
+        return blocks;
+    }
+    let labels: std::collections::HashMap<_, _> = day
+        .groups
+        .iter()
+        .enumerate()
+        .flat_map(|(i, g)| g.ids.iter().map(move |id| (id, i)))
+        .collect();
     let ctx = Context {
         day,
+        labels: day
+            .cards
+            .iter()
+            .map(|c| labels.get(&c.id).copied())
+            .collect(),
         keywords: day.cards.iter().map(topics).collect(),
         events: timeline
             .events
             .iter()
             .map(|e| offset_minutes(&e.at))
+            .chain(
+                day.cards
+                    .iter()
+                    .filter(|c| !active_card(day, c))
+                    .map(|c| offset_minutes(&c.start)),
+            )
             .collect(),
     };
-    let activities = ctx.group(blocks, Kind::Activity);
+    // Keep model task boundaries intact; local bursts are only a fallback.
+    let mut activities = Vec::new();
+    let mut batch = Vec::new();
+    let mut label = None;
+    for b in blocks {
+        let next = b.members.first().and_then(|&i| ctx.labels[i]);
+        if label != next {
+            activities.extend(ctx.group(std::mem::take(&mut batch), Kind::Activity));
+        }
+        label = next;
+        batch.push(b);
+    }
+    activities.extend(ctx.group(batch, Kind::Activity));
+    if zoom >= 3. {
+        return activities;
+    }
     let tasks = ctx.group(activities, Kind::Task);
     let mut visible = vec![];
     for session in ctx.group(tasks, Kind::Session) {
-        session.reveal(scale, &mut visible);
+        if zoom >= 1.5 && session.kind == Kind::Session && !day.groups.is_empty() {
+            visible.extend(session.children);
+        } else {
+            session.reveal(scale, zoom, &mut visible);
+        }
     }
     visible
 }
 
-pub(super) fn describe(day: &Day, block: &Block, main: &Card) -> (String, String, String) {
-    let mut actions = Vec::new();
-    let mut switches = Vec::new();
-    for &i in &block.members {
-        let c = &day.cards[i];
-        let title = c.display_title();
-        if c.display_category() != main.display_category() {
-            let app = c.apps.primary.as_deref().unwrap_or(title);
-            if !switches.contains(&app) {
-                switches.push(app);
-            }
-        } else if !topics(c).is_empty() && !actions.contains(&title) {
-            actions.push(title);
+pub(super) fn title(day: &Day, block: &Block, main: &Card) -> String {
+    if main.user_title.is_none() && block.members.len() > 1 {
+        if let Some(g) = day.groups.iter().find(|g| g.ids.contains(&main.id)) {
+            return if block.kind == Kind::Session {
+                g.session.clone()
+            } else {
+                g.task.clone()
+            };
+        }
+        if let Some(p) = project(main) {
+            return p.to_owned();
         }
     }
-    let mut title = main.display_title().to_owned();
-    if block.members.len() > 1 && main.user_title.is_none() {
-        if let Some(p) = project(main)
-            && block.kind != Kind::Activity
-        {
-            title = p.to_owned();
-        } else if actions.len() > 1 {
-            if let Some(other) = actions.iter().find(|&&v| v != title) {
-                title = format!("{title} · {other}");
-            }
-        }
-    }
-    let summary = if block.kind == Kind::Session && !block.children.is_empty() {
-        let mut milestones = Vec::new();
-        for child in &block.children {
-            if let Item::Card(i) = child.item {
-                let action = day.cards[i].display_title();
-                if !milestones.contains(&action) {
-                    milestones.push(action);
-                }
-            }
-        }
-        milestones.join(" → ")
-    } else if actions.len() > 1 {
-        actions.join(" → ")
-    } else if !main.summary.trim().is_empty() {
-        main.summary.clone()
-    } else {
-        main.detailed_summary.clone()
-    };
-    (title, summary, switches.join(", "))
+    main.display_title().to_owned()
 }

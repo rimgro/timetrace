@@ -271,6 +271,7 @@ impl Engine {
         let stats = stats_for(&cards, &categories, active, distraction);
         Ok(DayJournal {
             day,
+            groups: self.journal.calendar_groups(day)?,
             cards,
             recap,
             categories,
@@ -389,25 +390,32 @@ impl Engine {
             });
         }
 
-        // Dense observation runs: a gap over five minutes is a real absence.
-        let mut runs: Vec<(DateTime<Utc>, DateTime<Utc>, Vec<&Frame>)> = Vec::new();
-        for f in &frames {
+        // Use the journal's observation boundaries, including heartbeat delays
+        // and lock/sleep events. Never invent a minute after the last frame.
+        let mut runs: Vec<(DateTime<Utc>, DateTime<Utc>)> = Vec::new();
+        let cutoff = end.min(Utc::now());
+        for (i, f) in frames.iter().enumerate() {
+            let until = crate::evidence::observation_end(
+                f.captured_at,
+                frames.get(i + 1).map(|n| n.captured_at),
+                &events,
+                &self.config.capture,
+            )
+            .min(cutoff);
+            if until <= f.captured_at {
+                continue;
+            }
             match runs.last_mut() {
-                Some((_, run_end, run_frames))
-                    if f.captured_at - *run_end <= Duration::minutes(5) =>
-                {
-                    if f.captured_at > *run_end {
-                        *run_end = f.captured_at;
-                    }
-                    run_frames.push(f);
+                Some((_, run_end)) if f.captured_at <= *run_end => {
+                    *run_end = until;
                 }
-                _ => runs.push((f.captured_at, f.captured_at, vec![f])),
+                _ => runs.push((f.captured_at, until)),
             }
         }
 
         for pair in runs.windows(2) {
-            let (_, prev_end, _) = &pair[0];
-            let (next_start, _, _) = &pair[1];
+            let (_, prev_end) = &pair[0];
+            let (next_start, _) = &pair[1];
             if *next_start - *prev_end > Duration::minutes(5) {
                 gaps.push(TimeSpan {
                     start: *prev_end,
@@ -416,9 +424,24 @@ impl Engine {
             }
         }
 
-        for (run_start, run_end, run_frames) in runs {
-            let run_end = run_end + Duration::minutes(1);
-            let (app, window, idle) = dominant(run_frames.iter().copied());
+        for (run_start, run_end) in runs {
+            let mut add_raw = |from, to| -> Result<()> {
+                let first = frames
+                    .partition_point(|f| f.captured_at <= from)
+                    .saturating_sub(1);
+                let last = frames.partition_point(|f| f.captured_at < to);
+                let signals = self.db.signals_between(from, to)?;
+                for (a, b, idle) in
+                    crate::journal::preview(&frames[first..last], &signals, &self.config, from, to)
+                {
+                    let idx = frames
+                        .partition_point(|f| f.captured_at < b)
+                        .saturating_sub(1);
+                    let latest = &frames[idx];
+                    spans.push(raw_span(a, b, &latest.app, &latest.window, idle));
+                }
+                Ok(())
+            };
             let mut cursor = run_start;
             let mut overlapping: Vec<&ActivityCard> = cards
                 .iter()
@@ -429,7 +452,7 @@ impl Engine {
                 if card.start > cursor {
                     let raw_end = card.start.min(run_end);
                     if raw_end > cursor {
-                        spans.push(raw_span(cursor, raw_end, &app, &window, idle));
+                        add_raw(cursor, raw_end)?;
                     }
                 }
                 cursor = cursor.max(card.end.min(run_end));
@@ -438,7 +461,7 @@ impl Engine {
                 }
             }
             if cursor < run_end {
-                spans.push(raw_span(cursor, run_end, &app, &window, idle));
+                add_raw(cursor, run_end)?;
             }
         }
 
@@ -972,30 +995,6 @@ fn raw_span(
         card_id: None,
         idle,
     }
-}
-
-fn dominant<'a>(frames: impl Iterator<Item = &'a Frame>) -> (Option<String>, Option<String>, bool) {
-    let mut apps: HashMap<String, u32> = HashMap::new();
-    let mut windows: HashMap<String, u32> = HashMap::new();
-    let mut total = 0;
-    let mut idle = 0;
-    for f in frames {
-        total += 1;
-        if f.idle {
-            idle += 1;
-        }
-        if let Some(app) = &f.app {
-            *apps.entry(app.clone()).or_default() += 1;
-        }
-        if let Some(window) = &f.window {
-            if !window.trim().is_empty() {
-                *windows.entry(window.clone()).or_default() += 1;
-            }
-        }
-    }
-    let app = apps.into_iter().max_by_key(|(_, n)| *n).map(|(a, _)| a);
-    let window = windows.into_iter().max_by_key(|(_, n)| *n).map(|(w, _)| w);
-    (app, window, total > 0 && idle == total)
 }
 
 fn stats_for(

@@ -1057,21 +1057,33 @@ fn day_tools(s: &AppState, p: &Palette, narrow: bool) -> El {
             icon_button(&ICON_CHEVRON_RIGHT, "Следующий день", p)
                 .on_press(|s: &mut AppState| s.shift_day(1)),
         );
+    let (level, next) = if s.zoom < 1.5 {
+        ("День", 1.5)
+    } else if s.zoom < 3. {
+        ("Задачи", 3.)
+    } else if s.zoom < 4.5 {
+        ("Действия", 4.5)
+    } else {
+        ("Детали", 1.)
+    };
     let zoom = group()
         .child(
             icon_button(&ICON_MINUS, "Уменьшить масштаб", p)
                 .on_press(|s: &mut AppState| s.zoom_by(1.0 / 1.3)),
         )
         .child(
-            text(format!("{:.0}%", s.zoom * 100.0))
+            text(level)
                 .font(NUM)
                 .color(p.muted)
                 .px(4.0)
                 .py(6.0)
                 .radius(R_SM)
                 .hover_fill(p.panel3)
-                .help("Сбросить масштаб")
-                .on_press(|s: &mut AppState| s.set_zoom(1.0)),
+                .help(format!(
+                    "{:.0}% · День → Задачи → Действия → Детали",
+                    s.zoom * 100.
+                ))
+                .on_press(move |s: &mut AppState| s.zoom_by(next / s.zoom)),
         )
         .child(
             icon_button(&ICON_PLUS, "Увеличить масштаб", p)

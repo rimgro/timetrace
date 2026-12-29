@@ -1042,6 +1042,14 @@ impl Db {
 
     // ----------------------------------------------------------- state/runs
 
+    pub fn finalize_before(&self, cutoff: DateTime<Utc>) -> Result<()> {
+        self.lock().execute(
+            "UPDATE journal_cards SET state='final' WHERE state='provisional' AND end_at<=?1",
+            [util::ts(cutoff)],
+        )?;
+        Ok(())
+    }
+
     pub fn state_get(&self, key: &str) -> Result<Option<String>> {
         let conn = self.lock();
         Ok(conn

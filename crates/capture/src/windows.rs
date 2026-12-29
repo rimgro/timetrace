@@ -238,11 +238,11 @@ impl CaptureBackend for WindowsBackend {
         self.have_visual = true;
         self.last_at = Some(now);
 
-        // A static screen still proves presence. Emit an idle frame once per
-        // idle interval so the journal can cover long reading stretches.
+        // Bound the active tail after someone walks away. Static frames reuse
+        // the previous snapshot, and media signals still cover playback.
         let idle_due = self
             .last_emit_at
-            .map(|at| now - at >= Duration::seconds(self.config.idle_interval_secs as i64))
+            .map(|at| now - at >= Duration::seconds(self.config.idle_interval_secs.min(60) as i64))
             .unwrap_or(true);
         let recent =
             since_input_secs.is_some_and(|s| u64::from(s) <= self.config.interval_secs + 2);
