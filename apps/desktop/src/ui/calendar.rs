@@ -76,7 +76,7 @@ fn event_periods(events: &[CaptureEvent]) -> Vec<EventPeriod> {
 
 const EDGE: f32 = 20.0;
 const MIN_BLOCK_HEIGHT: f32 = 30.0; // Includes the 2px gap between cards.
-const MAX_SCALE: f32 = 12.0;
+const MAX_SCALE: f32 = 32.0;
 const CLOCK: TextStyle = TextStyle::new(12.0, 500.0).features("'tnum' 1");
 
 #[derive(Clone, Copy)]
@@ -123,7 +123,7 @@ impl Block {
     }
 }
 
-/// Short blocks stretch the shared ruler for cards, pins and the zoom anchor.
+/// A single linear ruler for cards, pins, gaps and the zoom anchor.
 pub struct DayLayout {
     start: f32,
     end: f32,
@@ -137,27 +137,10 @@ impl DayLayout {
         self.y_at(self.end) + EDGE
     }
     pub fn y_at(&self, m: f32) -> f32 {
-        let m = m.clamp(self.start, self.end);
-        let i = self.blocks.partition_point(|b| b.start <= m);
-        let Some(b) = self.blocks[..i].last() else {
-            return EDGE + (m - self.start) * self.scale;
-        };
-        if m < b.end {
-            b.top + (m - b.start) / b.len() * (b.bottom - b.top)
-        } else {
-            b.bottom + (m - b.end) * self.scale
-        }
+        EDGE + (m.clamp(self.start, self.end) - self.start) * self.scale
     }
     pub fn minute_at(&self, y: f32) -> f32 {
-        let i = self.blocks.partition_point(|b| b.top <= y);
-        let Some(b) = self.blocks[..i].last() else {
-            return self.start + (y - EDGE).max(0.) / self.scale;
-        };
-        if y < b.bottom {
-            b.start + (y - b.top) / (b.bottom - b.top) * b.len()
-        } else {
-            (b.end + (y - b.bottom) / self.scale).min(self.end)
-        }
+        (self.start + (y - EDGE) / self.scale).clamp(self.start, self.end)
     }
     pub fn max_zoom(&self) -> f32 {
         MAX_SCALE / self.fit
@@ -209,14 +192,14 @@ pub fn day_layout_for(day: &Day, timeline: &api::Timeline, zoom: f32, height: f3
         end = end.max(m);
     }
     start = start.min(end);
-    let fit = ((height - 2. * EDGE).max(1.) / (end - start).max(1.)).min(2.5);
+    let range = (end - start).max(1.);
+    let fit = ((height - 2. * EDGE).max(1.) / range).min(2.5_f32.max(MIN_BLOCK_HEIGHT / range));
     let scale = (fit * zoom.max(1.)).min(MAX_SCALE);
-    let mut blocks = grouping::visible(day, timeline, blocks, scale, zoom);
-    let (mut minute, mut y) = (start, EDGE);
+    let candidates = grouping::visible(day, timeline, blocks, scale, zoom);
+    let mut blocks = grouping::compact(candidates, timeline, scale);
     for b in &mut blocks {
-        b.top = y + (b.start - minute) * scale;
-        b.bottom = b.top + (b.len() * scale).max(MIN_BLOCK_HEIGHT);
-        (minute, y) = (b.end, b.bottom);
+        b.top = EDGE + (b.start - start) * scale;
+        b.bottom = EDGE + (b.end - start) * scale;
     }
     DayLayout {
         start,
@@ -238,7 +221,10 @@ fn zoom_at(s: &mut AppState, factor: f32, pointer: f32, scroll: f32, tx: &mut Tx
         return;
     }
     let minute = before.minute_at(scroll + pointer);
-    let after = day_layout_for(&snap.day, &snap.timeline, zoom, height);
+    let after = DayLayout {
+        scale: before.fit * zoom,
+        ..before
+    };
     let y = (after.y_at(minute) - pointer).clamp(0.0, (after.total() - height).max(0.0));
     s.zoom = zoom;
     tx.scroll_to_instant("day-feed", 0.0, y);
@@ -838,6 +824,25 @@ mod tests {
     }
 
     #[test]
+    fn fragments_merge_without_stretching_the_day() {
+        let day = Day {
+            cards: vec![
+                card(540, 541, "A"),
+                card(541, 571, "B"),
+                card(571, 572, "C"),
+            ],
+            ..Day::default()
+        };
+        let timeline = api::Timeline::default();
+        let layout = day_layout_for(&day, &timeline, 4.5, 500.);
+        assert_eq!(layout.blocks.len(), 1);
+        assert_eq!(layout.blocks[0].members, [0, 1, 2]);
+        assert_eq!(layout.total(), 2. * EDGE + 32. * layout.scale);
+        let detail = day_layout_for(&day, &timeline, layout.max_zoom(), 500.);
+        assert_eq!(detail.blocks.len(), 3);
+    }
+
+    #[test]
     fn short_records_and_gaps_share_the_event_ruler() {
         let day = Day {
             cards: vec![card(540, 541, "A"), card(600, 680, "B")],
@@ -845,6 +850,10 @@ mod tests {
         };
         let layout = day_layout_for(&day, &api::Timeline::default(), 1.0, 500.0);
         assert!(layout.total() <= 500.01);
+        assert_eq!(layout.blocks.len(), 1);
+        assert_eq!(layout.blocks[0].members, [1]);
+        let layout = day_layout_for(&day, &api::Timeline::default(), layout.max_zoom(), 500.);
+        assert_eq!(layout.blocks.len(), 2);
         for b in &layout.blocks {
             assert!(b.bottom - b.top >= MIN_BLOCK_HEIGHT);
             assert_eq!(layout.y_at(b.start), b.top);

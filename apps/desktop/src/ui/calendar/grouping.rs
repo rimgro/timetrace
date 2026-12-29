@@ -373,6 +373,35 @@ pub(super) fn visible(
     visible
 }
 
+// Apply the same readability rule after every reveal, including raw detail.
+// Accumulate short runs forward, then fold a trailing fragment backwards.
+pub(super) fn compact(blocks: Vec<Block>, timeline: &api::Timeline, scale: f32) -> Vec<Block> {
+    let mut out: Vec<Block> = Vec::new();
+    let small = |b: &Block| b.len() * scale < MIN_BLOCK_HEIGHT;
+    let adjacent = |a: &Block, b: &Block| {
+        matches!((a.item, b.item), (Item::Card(_), Item::Card(_)))
+            && b.start - a.end < 1.
+            && !timeline
+                .events
+                .iter()
+                .any(|e| (a.end..=b.start).contains(&offset_minutes(&e.at)))
+    };
+    let mut rest = blocks.into_iter().peekable();
+    while let Some(mut b) = rest.next() {
+        while small(&b) && rest.peek().is_some_and(|next| adjacent(&b, next)) {
+            b.append(rest.next().unwrap(), Kind::Activity);
+        }
+        if !small(&b) {
+            out.push(b);
+        } else if let Some(prev) = out.last_mut()
+            && adjacent(prev, &b)
+        {
+            prev.append(b, Kind::Activity);
+        }
+    }
+    out
+}
+
 pub(super) fn title(day: &Day, block: &Block, main: &Card) -> String {
     if main.user_title.is_none() && block.members.len() > 1 {
         if let Some(g) = day.groups.iter().find(|g| g.ids.contains(&main.id)) {
