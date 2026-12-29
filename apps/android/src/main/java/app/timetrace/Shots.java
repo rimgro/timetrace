@@ -6,7 +6,6 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityService.*;
 import android.app.*;
 import android.content.*;
-import android.content.pm.*;
 import android.graphics.*;
 import android.hardware.HardwareBuffer;
 import android.os.*;
@@ -43,16 +42,27 @@ final class Shots {
     return prefs.getBoolean("enabled", false);
   }
 
-  void tick(Watch w, AccessibilityNodeInfo root, long now) {
+  boolean all() {
+    return prefs.getBoolean("all", false);
+  }
+
+  boolean includes(String pkg) {
+    return !pkg.equals("com.android.settings") && (all() != apps().contains(pkg));
+  }
+
+  String selection() {
+    return all()
+        ? (apps().isEmpty() ? "Все приложения" : "Все, кроме " + apps().size())
+        : "Выбрать приложения (" + apps().size() + ")";
+  }
+
+  void tick(Watch w, int window, long now) {
     if (Build.VERSION.SDK_INT < 34
         || pending
         || (last != 0 && now - last < interval() * 1000L)
         || w.row <= 0
         || !enabled()
-        || !apps().contains(w.app)) return;
-    AccessibilityNodeInfo focus = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-    if (focus != null && focus.isPassword()) return;
-    int window = root.getWindowId();
+        || !includes(w.app)) return;
     String pkg = w.app;
     long session = w.row, stamp = System.currentTimeMillis();
     int generation = prefs.getInt("generation", 0);
@@ -80,12 +90,9 @@ final class Shots {
             public void onSuccess(ScreenshotResult result) {
               pending = false;
               HardwareBuffer buffer = result.getHardwareBuffer();
-              AccessibilityNodeInfo current = w.getRootInActiveWindow();
+
               if (w.overlay != null
                   || w.row != session
-                  || current == null
-                  || current.getWindowId() != window
-                  || !pkg.equals(String.valueOf(current.getPackageName()))
                   || w.getSystemService(KeyguardManager.class).isKeyguardLocked()
                   || !w.getSystemService(PowerManager.class).isInteractive()) {
                 buffer.close();
@@ -94,9 +101,13 @@ final class Shots {
               io.execute(
                   () -> {
                     try (HardwareBuffer b = buffer) {
+                      AccessibilityNodeInfo current = w.getRootInActiveWindow();
+                      if (current == null
+                          || current.getWindowId() != window
+                          || !pkg.equals(String.valueOf(current.getPackageName()))) return;
                       if (!enabled()
                           || generation != prefs.getInt("generation", 0)
-                          || !apps().contains(pkg)) return;
+                          || !includes(pkg)) return;
                       Bitmap hardware = Bitmap.wrapHardwareBuffer(b, result.getColorSpace());
                       if (hardware == null) throw new IOException("Missing bitmap");
                       Bitmap raw = hardware.copy(Bitmap.Config.ARGB_8888, false);
@@ -245,7 +256,7 @@ final class Shots {
         () -> {
           File f = frames.get(at[0]);
           load(image, f, 1);
-          title.setText(clock(f) + "   ·   " + (at[0] + 1) + " / " + frames.size());
+          title.setText(clock(f) + "    " + (at[0] + 1) + " / " + frames.size());
           prev.setEnabled(at[0] > 0);
           next.setEnabled(at[0] + 1 < frames.size());
           prev.setAlpha(prev.isEnabled() ? 1 : .35f);
@@ -303,9 +314,8 @@ final class Shots {
     }
     text(
         box,
-        "Сервис снимает окно выбранного приложения, пока экран разблокирован. В кадр могут попасть"
-            + " переписки. Фото хранятся только здесь, до 512 МБ. Старые кадры удаляются первыми."
-            + " Luna их не получает.",
+        "В кадр могут попасть переписки. Снимки хранятся на телефоне. После 512 МБ новые кадры"
+            + " заменяют старые.",
         14);
     Switch toggle = new Switch(m);
     toggle.setText("Автозахват");
@@ -314,7 +324,7 @@ final class Shots {
     box.addView(toggle, -1, -2);
     toggle.setOnCheckedChangeListener(
         (v, on) -> {
-          if (on && apps().isEmpty()) {
+          if (on && !all() && apps().isEmpty()) {
             toggle.setChecked(false);
             choose(m, true);
             return;
@@ -335,7 +345,7 @@ final class Shots {
       flex(b);
     }
     gap(box, 10);
-    button(box, "Выбрать приложения  ·  " + apps().size(), () -> choose(m, false));
+    button(box, selection(), () -> choose(m, false));
     gap(box, 10);
     TextView stats = text(box, "", 13);
     io.execute(
@@ -348,7 +358,7 @@ final class Shots {
                   ? "Пока нет снимков"
                   : String.format(
                       Locale.getDefault(),
-                      "Снимков: %d  ·  %.1f МБ\nПоследний кадр: %s",
+                      "%d снимков (%.1f МБ)\nПоследний кадр: %s",
                       frames.length,
                       bytes / 1048576d,
                       clock(frames[frames.length - 1]));
@@ -390,41 +400,19 @@ final class Shots {
   }
 
   void choose(Main m, boolean enable) {
-    PackageManager pm = m.getPackageManager();
-    List<ResolveInfo> list =
-        pm.queryIntentActivities(
-            new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0);
-    list.sort(new ResolveInfo.DisplayNameComparator(pm));
-    Map<String, String> labels = new LinkedHashMap<>();
-    for (ResolveInfo info : list) {
-      String p = info.activityInfo.packageName;
-      if (!p.equals(m.getPackageName()) && !p.equals("com.android.settings"))
-        labels.put(p, info.loadLabel(pm).toString());
-    }
-    String[] keys = labels.keySet().toArray(new String[0]);
-    boolean[] checked = new boolean[keys.length];
-    Set<String> selected = new HashSet<>(apps());
-    for (int i = 0; i < keys.length; i++) checked[i] = selected.contains(keys[i]);
-    dialog(
-        new AlertDialog.Builder(m)
-            .setTitle("Снимать только эти окна")
-            .setMultiChoiceItems(
-                labels.values().toArray(new String[0]),
-                checked,
-                (d, i, on) -> {
-                  if (on) selected.add(keys[i]);
-                  else selected.remove(keys[i]);
-                })
-            .setNegativeButton("Отмена", null)
-            .setPositiveButton(
-                "Сохранить",
-                (d, w) -> {
-                  prefs
-                      .edit()
-                      .putStringSet("apps", selected)
-                      .putBoolean("enabled", !selected.isEmpty() && (enable || enabled()))
-                      .apply();
-                  m.show(3);
-                }));
+    Apps.pick(
+        m,
+        true,
+        all(),
+        apps(),
+        (all, selected) -> {
+          prefs
+              .edit()
+              .putBoolean("all", all)
+              .putStringSet("apps", selected)
+              .putBoolean("enabled", (all || !selected.isEmpty()) && (enable || enabled()))
+              .apply();
+          m.show(3);
+        });
   }
 }

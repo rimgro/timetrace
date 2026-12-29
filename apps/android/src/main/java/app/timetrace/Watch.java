@@ -21,7 +21,16 @@ public class Watch extends AccessibilityService {
   Diary db;
   String app = "", host = "";
   LocalDate day;
-  long row, last, appUntil, siteUntil;
+  long row, last;
+  final Passes passes = new Passes();
+  final java.util.concurrent.ExecutorService reader =
+      java.util.concurrent.Executors.newSingleThreadExecutor();
+  boolean reading;
+  int revision;
+  int blockedWindow;
+  String launcher;
+  final Runnable timeout = this::leave;
+
   int seconds;
   WindowManager windows;
   LinearLayout overlay;
@@ -31,7 +40,7 @@ public class Watch extends AccessibilityService {
   final SharedPreferences.OnSharedPreferenceChangeListener changed =
       (prefs, key) -> {
         usage.clear();
-        appUntil = siteUntil = 0;
+        passes.clear();
         dismiss();
       };
 
@@ -40,6 +49,11 @@ public class Watch extends AccessibilityService {
     shots = new Shots(this);
     db.prefs.registerOnSharedPreferenceChangeListener(changed);
     windows = getSystemService(WindowManager.class);
+    ComponentName home =
+        new Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_HOME)
+            .resolveActivity(getPackageManager());
+    launcher = home == null ? "" : home.getPackageName();
     active = true;
     handler.post(loop);
   }
@@ -54,20 +68,37 @@ public class Watch extends AccessibilityService {
 
   public void onAccessibilityEvent(AccessibilityEvent e) {
     if (!active) return;
-    if (overlay != null && e.getPackageName() != null) {
-      String pkg = e.getPackageName().toString();
-      if (!pkg.equals(app)
-          && !pkg.equals(getPackageName())
-          && !pkg.equals("com.android.systemui")
-          && !pkg.equals("android")) {
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root != null && pkg.contentEquals(String.valueOf(root.getPackageName()))) reset();
-      }
+    String pkg = String.valueOf(e.getPackageName());
+    boolean switched =
+        e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            && ((!app.equals(pkg) && pkg.equals(launcher))
+                || ("com.android.systemui".equals(pkg)
+                    && String.valueOf(e.getClassName())
+                        .toLowerCase(Locale.ROOT)
+                        .contains("recents")));
+    boolean removed =
+        Build.VERSION.SDK_INT >= 28
+            && e.getEventType() == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+            && e.getWindowId() == blockedWindow
+            && (e.getWindowChanges() & AccessibilityEvent.WINDOWS_CHANGE_REMOVED) != 0;
+    if (overlay != null && (switched || removed)) {
+      passes.leave(app, SystemClock.elapsedRealtime());
+      reset();
+      return;
     }
-    if (overlay == null) inspect();
+    inspect();
   }
 
-  public void onInterrupt() {}
+  public void onInterrupt() {
+    if (overlay != null) leave();
+  }
+
+  public boolean onUnbind(Intent intent) {
+    active = false;
+    handler.removeCallbacksAndMessages(null);
+    dismiss();
+    return super.onUnbind(intent);
+  }
 
   public void onDestroy() {
     active = false;
@@ -77,10 +108,11 @@ public class Watch extends AccessibilityService {
       db.prefs.unregisterOnSharedPreferenceChangeListener(changed);
       db.close();
     }
+    reader.shutdownNow();
     super.onDestroy();
   }
 
-  String domain(AccessibilityNodeInfo root, String pkg) {
+  String domain(AccessibilityNodeInfo root, String pkg, String previous) {
     if (!pkg.equals("com.android.chrome")) return "";
     for (AccessibilityNodeInfo node :
         root.findAccessibilityNodeInfosByViewId(pkg + ":id/url_bar")) {
@@ -88,12 +120,12 @@ public class Watch extends AccessibilityService {
       if (node.getText() != null) return Diary.host(node.getText().toString());
     }
     // Chrome hides the toolbar while scrolling.
-    return app.equals(pkg) ? host : "";
+    return previous;
   }
 
   void reset() {
     app = host = "";
-    appUntil = siteUntil = 0;
+
     row = seconds = 0;
     last = 0;
     dismiss();
@@ -117,21 +149,73 @@ public class Watch extends AccessibilityService {
       reset();
       return;
     }
-    if (overlay != null) return;
-    AccessibilityNodeInfo root = getRootInActiveWindow();
-    if (root == null || root.getPackageName() == null) {
-      last = 0;
-      return;
-    }
-    String pkg = root.getPackageName().toString();
+    if (reading) return;
+    reading = true;
+    int version = revision;
+    String previous = host;
+    int target = blockedWindow;
+    boolean watching = overlay != null;
+    // A busy foreground app can stall accessibility IPC for seconds. Never block the overlay on it.
+    reader.execute(
+        () -> {
+          try {
+            if (watching) {
+              // The focused window may be our own editor. Inspect the application below it instead.
+              for (AccessibilityWindowInfo win : getWindows()) {
+                if (win.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                if (win.getId() == target && !win.isInPictureInPictureMode()) return;
+                break;
+              }
+              handler.post(
+                  () -> {
+                    if (version == revision && overlay != null) {
+                      passes.leave(app, SystemClock.elapsedRealtime());
+                      reset();
+                    }
+                  });
+              return;
+            }
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root == null || root.getPackageName() == null) {
+              handler.post(() -> last = 0);
+              return;
+            }
+            String pkg = root.getPackageName().toString();
+            String site = domain(root, pkg, previous);
+            int window = root.getWindowId();
+            boolean capture =
+                shots.enabled()
+                    && shots.includes(pkg)
+                    && (!shots.all() || getPackageManager().getLaunchIntentForPackage(pkg) != null);
+            if (capture) {
+              AccessibilityNodeInfo focus = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+              if (focus != null && focus.isPassword()) capture = false;
+            }
+            boolean eligible = capture;
+            handler.post(
+                () -> {
+                  if (active && version == revision && overlay == null)
+                    observe(pkg, site, window, eligible);
+                });
+          } catch (RuntimeException e) {
+            android.util.Log.w("Timetrace", "Window unavailable", e);
+          } finally {
+            handler.post(() -> reading = false);
+          }
+        });
+  }
+
+  void observe(String pkg, String site, int window, boolean eligible) {
     if (pkg.equals(getPackageName())
         || pkg.equals("com.android.systemui")
-        || pkg.equals("android")) {
+        || pkg.equals("android")
+        || !getSystemService(PowerManager.class).isInteractive()
+        || getSystemService(KeyguardManager.class).isKeyguardLocked()) {
       reset();
       return;
     }
-    String site = domain(root, pkg);
     long now = SystemClock.elapsedRealtime();
+    if (passes.leaving(pkg, now)) return;
     LocalDate today = LocalDate.now();
     if (!today.equals(day)) {
       reset();
@@ -139,8 +223,7 @@ public class Watch extends AccessibilityService {
       day = today;
     }
     if (!app.equals(pkg) || !host.equals(site)) {
-      if (!app.equals(pkg)) appUntil = 0;
-      siteUntil = 0;
+
       app = pkg;
       host = site;
       row = seconds = 0;
@@ -159,27 +242,48 @@ public class Watch extends AccessibilityService {
       int limit = db.limit(rule);
       if (elapsed > 0 && usage.containsKey(rule)) usage.put(rule, usage.get(rule) + elapsed);
       int used = usage.computeIfAbsent(rule, db::used);
-      if (limit < 0 && now < (rule.startsWith("@") ? siteUntil : appUntil)) continue;
+      if (passes.allows(app, rule.startsWith("@") ? host : "", now)) continue;
       if (limit < 0) {
         blocked = rule;
         break;
       }
-      if (used >= limit * 60 && now >= (rule.startsWith("@") ? siteUntil : appUntil)) {
+      if (used >= limit * 60) {
         if (blocked == null || rule.startsWith("@")) blocked = rule;
       }
     }
-    if (blocked != null) ask(blocked);
-    else shots.tick(this, root, now);
+    if (blocked != null) {
+      blockedWindow = window;
+      ask(blocked);
+    } else if (eligible) shots.tick(this, window, now);
+  }
+
+  void leave() {
+    if (overlay == null) return;
+    passes.leave(app, SystemClock.elapsedRealtime());
+    reset();
+    performGlobalAction(GLOBAL_ACTION_HOME);
   }
 
   void dismiss() {
-    if (overlay != null) {
-      windows.removeViewImmediate(overlay);
-      overlay = null;
-      chat = null;
-      row = seconds = 0;
-      last = 0;
+    revision++;
+    handler.removeCallbacks(timeout);
+    LinearLayout current = overlay;
+    if (current == null) return;
+    overlay = null;
+    chat = null;
+    row = seconds = 0;
+    last = 0;
+    current.setVisibility(View.GONE);
+    try {
+      windows.removeView(current);
+    } catch (IllegalArgumentException alreadyDetached) {
+      android.util.Log.d("Timetrace", "Window already detached");
     }
+  }
+
+  void armTimeout() {
+    handler.removeCallbacks(timeout);
+    handler.postDelayed(timeout, 180000);
   }
 
   void bubble(String value, boolean mine) {
@@ -197,7 +301,22 @@ public class Watch extends AccessibilityService {
 
   void ask(String rule) {
     Context theme = new ContextThemeWrapper(this, R.style.Trace);
-    overlay = column(theme);
+    overlay =
+        new LinearLayout(theme) {
+          public boolean dispatchKeyEvent(KeyEvent event) {
+            if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+              if (event.getAction() == KeyEvent.ACTION_UP && overlay == this) leave();
+              return true;
+            }
+            return super.dispatchKeyEvent(event);
+          }
+
+          public boolean dispatchTouchEvent(MotionEvent event) {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) armTimeout();
+            return super.dispatchTouchEvent(event);
+          }
+        };
+    overlay.setOrientation(LinearLayout.VERTICAL);
     pad(overlay, 0, 0);
     overlay.setBackgroundColor(bg(theme));
     Main.insets(overlay);
@@ -211,15 +330,8 @@ public class Watch extends AccessibilityService {
     params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
     LinearLayout top = row(overlay);
     pad(top, 18, 12);
-    icon(top, getPackageName(), 32);
-    flex(text(top, "Luna", 21));
-    button(
-        top,
-        "На главный",
-        () -> {
-          performGlobalAction(GLOBAL_ACTION_HOME);
-          reset();
-        });
+    flex(text(top, "Лимит", 21));
+    button(top, "На главный", this::leave);
     ScrollView scroll = new ScrollView(theme);
     overlay.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
     LinearLayout body = column(theme);
@@ -236,9 +348,7 @@ public class Watch extends AccessibilityService {
     flex(title);
     text(title, target, 21);
     text(
-        title,
-        "Сегодня  ·  " + Diary.duration(used) + (limit > 0 ? " из " + limit + " мин" : ""),
-        14);
+        title, "Сегодня: " + Diary.duration(used) + (limit > 0 ? " из " + limit + " мин" : ""), 14);
     if (limit > 0) bar(info, 1, CATS[2]);
     if (!focus.isEmpty()) {
       gap(info, 8);
@@ -250,14 +360,9 @@ public class Watch extends AccessibilityService {
     else {
       bubble(
           (limit > 0 ? "Время на сегодня закончилось. " : "")
-              + "Зачем открываешь "
-              + target
-              + " и сколько минут нужно?",
+              + "Что нужно сделать и сколько времени займёт?",
           false);
-      text(
-          chat,
-          "Через Slava API я получу переписку, приложение, фокус, лимит и потраченное время.",
-          13);
+      text(chat, "Slava API получит чат, название приложения, цель, лимит и время.", 13);
       LinearLayout messages = chat;
       LinearLayout bottom = stack(overlay);
       pad(bottom, 16, 6);
@@ -273,7 +378,7 @@ public class Watch extends AccessibilityService {
       gap(compose, 8);
       Button send = primary(compose, "↑", () -> {});
       send.setTextSize(21);
-      send.setContentDescription("Отправить Luna");
+      send.setContentDescription("Отправить");
       ArrayList<String> history = new ArrayList<>();
       Map<String, Object> data = new HashMap<>();
       data.put("target", target);
@@ -302,7 +407,7 @@ public class Watch extends AccessibilityService {
             send.setEnabled(false);
             send.setAlpha(.45f);
             accept.setVisibility(View.GONE);
-            status.setText("Luna печатает…");
+            status.setText("Жду ответа…");
             status.setVisibility(View.VISIBLE);
             down.run();
             java.util.function.Consumer<String> fail =
@@ -325,11 +430,11 @@ public class Watch extends AccessibilityService {
                   String reply = answer.optString("reply", "").trim();
                   int minutes = answer.optInt("minutes", -1);
                   if (reply.isEmpty() || minutes < 0 || minutes > 180) {
-                    fail.accept("Некорректный ответ Luna");
+                    fail.accept("Не удалось прочитать ответ");
                     return;
                   }
-                  history.add("Luna: " + reply + " [" + minutes + " мин]");
-                  message.setHint("Ответить Luna…");
+                  history.add("Помощник: " + reply + " [" + minutes + " мин]");
+                  message.setHint("Ответить…");
                   message.setEnabled(true);
                   send.setEnabled(true);
                   send.setAlpha(1);
@@ -341,8 +446,8 @@ public class Watch extends AccessibilityService {
                     accept.setOnClickListener(
                         x -> {
                           long until = SystemClock.elapsedRealtime() + minutes * 60000L;
-                          if (rule.startsWith("@")) siteUntil = until;
-                          else appUntil = until;
+                          if (overlay != current) return;
+                          passes.grant(app, rule.startsWith("@") ? host : "", until);
                           dismiss();
                         });
                   }
@@ -356,14 +461,20 @@ public class Watch extends AccessibilityService {
     Button emergency =
         button(
             foot,
-            "Экстренный пропуск · 5 мин",
+            "Экстренный пропуск на 5 минут",
             () -> {
-              appUntil = SystemClock.elapsedRealtime() + 300000L;
-              if (!host.isEmpty()) siteUntil = appUntil;
+              long until = SystemClock.elapsedRealtime() + 300000L;
+              passes.grant(app, "", until);
+              if (!host.isEmpty()) passes.grant(app, host, until);
               dismiss();
             });
     surface(emergency, 0, 24);
     emergency.setTextColor(muted(theme));
-    windows.addView(overlay, params);
+    try {
+      windows.addView(overlay, params);
+      armTimeout();
+    } catch (WindowManager.BadTokenException e) {
+      dismiss();
+    }
   }
 }

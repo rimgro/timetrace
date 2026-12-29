@@ -37,8 +37,7 @@ final class Luna {
                   else done.accept(result);
                 });
           } catch (Exception | LinkageError e) {
-            main.post(
-                () -> error.accept("Не удалось запустить Luna: " + e.getClass().getSimpleName()));
+            main.post(() -> error.accept("Ошибка запуска: " + e.getClass().getSimpleName()));
           }
         });
   }

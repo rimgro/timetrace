@@ -4,7 +4,6 @@ import static app.timetrace.Ui.*;
 
 import android.app.*;
 import android.content.*;
-import android.content.pm.*;
 import android.database.Cursor;
 import android.graphics.*;
 import android.os.*;
@@ -116,6 +115,8 @@ public class Main extends Activity {
           () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
     }
     if (n == 3) {
+      gap(page, 12);
+      primary(page, "Настроить через чат", () -> Setup.open(this));
       shots.settings(this);
       new Journal(db).settings(this);
       key();
@@ -184,8 +185,8 @@ public class Main extends Activity {
   void focus() {
     String focus = db.prefs.getString("focus", "");
     LinearLayout box = card(page);
-    text(box, "В фокусе", 13);
-    text(box, focus.isEmpty() ? "Задать цель на сегодня  +" : focus, 18);
+    if (!focus.isEmpty()) text(box, "В фокусе", 13);
+    text(box, focus.isEmpty() ? "Задать цель" : focus, 18);
     box.setOnClickListener(
         v -> {
           LinearLayout l = column(this);
@@ -296,10 +297,10 @@ public class Main extends Activity {
     gap(modes, 6);
     flex(
         (!raw
-            ? primary(modes, "Сводка Luna", () -> {})
+            ? primary(modes, "Сводка", () -> {})
             : button(
                 modes,
-                "Сводка Luna",
+                "Сводка",
                 () -> {
                   raw = false;
                   show(0);
@@ -310,9 +311,8 @@ public class Main extends Activity {
       text(
           empty,
           date.equals(LocalDate.now())
-              ? "Здесь появятся приложения, время и снимки экрана. Автозахват можно включить в"
-                    + " настройках."
-              : "За этот день нет сохранённых сессий.",
+              ? "Автозахват можно включить в настройках."
+              : "Выбери другой день.",
           15);
       return;
     }
@@ -362,14 +362,14 @@ public class Main extends Activity {
           Instant.ofEpochMilli(s.start)
                   .atZone(ZoneId.systemDefault())
                   .format(DateTimeFormatter.ofPattern("HH:mm:ss"))
-              + (s.host.isEmpty() ? "" : "  ·  Chrome"),
+              + (s.host.isEmpty() ? "" : " в Chrome"),
           13);
       text(line, Diary.duration(s.sec), 14).setTextColor(accent(this));
       Shots.strip(this, box, frames.get(s.id));
     }
     if (end < entries.size()) {
       gap(feed, 10);
-      Button more = button(feed, "Ещё записи  ·  " + (entries.size() - end), () -> {});
+      Button more = button(feed, "Ещё записи (" + (entries.size() - end) + ")", () -> {});
       more.setOnClickListener(
           v -> {
             feed.removeView(v);
@@ -403,7 +403,9 @@ public class Main extends Activity {
               date = d;
               show(0);
             });
-      } else cell.setOnClickListener(v -> toast(j + ":00  ·  " + Diary.duration(values[j])));
+      } else
+        cell.setOnClickListener(
+            v -> toast("С " + j + ":00 до " + (j + 1) + ":00: " + Diary.duration(values[j])));
     }
     if (!week) {
       LinearLayout axis = row(box);
@@ -461,7 +463,7 @@ public class Main extends Activity {
     gap(page, 12);
     button(
         page,
-        "GPT-6 Luna · ключ Slava API",
+        "Ключ Slava API",
         () -> {
           EditText key = new EditText(this);
           key.setInputType(129);
@@ -482,11 +484,11 @@ public class Main extends Activity {
   }
 
   void limits() {
-    heading(page, "Дневные лимиты");
+
     gap(page, 8);
-    primary(page, "＋  Приложение или группа", () -> edit(null, false));
+    primary(page, "Добавить приложения", () -> edit(null, false));
     gap(page, 8);
-    button(page, "＋  Сайт в Chrome", () -> edit(null, true));
+    button(page, "Добавить сайт в Chrome", () -> edit(null, true));
     for (String r : db.rules()) {
       int m = db.limit(r), used = db.used(r);
       LinearLayout box = card(page), line = row(box);
@@ -495,9 +497,9 @@ public class Main extends Activity {
       text(line, "Изменить", 13).setTextColor(accent(this));
       text(
           box,
-          Diary.duration(used)
-              + "   ·   "
-              + (m < 0 ? "Доступ закрыт" : m == 0 ? "Вопрос при входе" : "из " + m + " мин"),
+          m < 0
+              ? "Доступ закрыт"
+              : m == 0 ? "Вопрос при входе" : Diary.duration(used) + " из " + m + " мин",
           14);
       if (m > 0) bar(box, used / (60f * m), used >= 60 * m ? CATS[2] : accent(this));
       box.setOnClickListener(v -> edit(r, r.startsWith("@")));
@@ -513,41 +515,38 @@ public class Main extends Activity {
     EditText name = input(box, site ? "example.com" : "Название группы");
     if (old != null) name.setText(db.title(old));
     if (!site && old != null && old.startsWith(":")) name.setEnabled(false);
-    text(
-        box,
-        "Минут в день до вопроса агента. 0 — при каждом входе. Общий бюджет на все выбранные"
-            + " приложения.",
-        15);
-    EditText minutes = input(box, "Минуты");
+    TextView limitLabel =
+        text(
+            box,
+            site
+                ? "Минут в день. При 0 спрашивать каждый раз."
+                : "Минут в день на все приложения. При 0 спрашивать каждый раз.",
+            15);
+    EditText minutes = input(box, "");
+    minutes.setId(View.generateViewId());
+    limitLabel.setLabelFor(minutes.getId());
     minutes.setInputType(2);
     minutes.setText("" + (old == null ? 30 : Math.max(0, db.limit(old))));
     CheckBox hard = new CheckBox(this);
-    hard.setText("Блокировать без чата с Luna");
+    hard.setText("Блокировать без чата");
     hard.setChecked(old != null && db.limit(old) < 0);
     box.addView(hard);
     Set<String> selected = new HashSet<>();
     if (old != null) selected.addAll(db.members(old));
     if (!site && (old == null || old.startsWith("#"))) {
-      PackageManager pm = getPackageManager();
-      List<ResolveInfo> apps =
-          pm.queryIntentActivities(
-              new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0);
-      apps.sort(new ResolveInfo.DisplayNameComparator(pm));
-      Set<String> seen = new HashSet<>();
-      for (ResolveInfo info : apps) {
-        String p = info.activityInfo.packageName;
-        if (!seen.add(p) || p.equals(getPackageName()) || p.equals("com.android.settings"))
-          continue;
-        CheckBox b = new CheckBox(this);
-        b.setText(info.loadLabel(pm));
-        b.setChecked(selected.contains(p));
-        b.setOnCheckedChangeListener(
-            (v, on) -> {
-              if (on) selected.add(p);
-              else selected.remove(p);
-            });
-        box.addView(b);
-      }
+      Button picker = button(box, "Выбрать приложения (" + selected.size() + ")", () -> {});
+      picker.setOnClickListener(
+          v ->
+              Apps.pick(
+                  this,
+                  false,
+                  false,
+                  selected,
+                  (all, choice) -> {
+                    selected.clear();
+                    selected.addAll(choice);
+                    picker.setText("Выбрать приложения (" + selected.size() + ")");
+                  }));
     }
     AlertDialog.Builder builder =
         new AlertDialog.Builder(this)

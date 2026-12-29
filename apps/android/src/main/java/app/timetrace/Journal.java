@@ -107,7 +107,7 @@ final class Journal {
 
   void settings(Main main) {
     LinearLayout page = card(main.page);
-    text(page, "GPT-6 Luna", 18);
+    text(page, "Сводки", 18);
     notice(page);
     Switch auto = new Switch(main);
     auto.setText("Анализ каждые 15 минут");
@@ -133,7 +133,7 @@ final class Journal {
     boolean running = busy.contains(key);
     button(
             intro,
-            running ? "Luna анализирует…" : "Собрать заново за день",
+            running ? "Собираю сводку…" : "Собрать сводку",
             () -> {
               generate(
                   day,
@@ -162,10 +162,6 @@ final class Journal {
               Integer::sum);
           LinearLayout box = card(page);
           LinearLayout line = row(box);
-          android.view.View dot = new android.view.View(main);
-          dot.setBackground(shape(main, CATS[cat], 6));
-          line.addView(dot, dp(main, 10), dp(main, 10));
-          gap(line, 7);
           flex(text(line, labels[cat], 13));
           text(line, clock(start) + " – " + clock(end), 13);
           text(box, card.optString("title"), 18);
@@ -203,7 +199,7 @@ final class Journal {
     box.addView(spinner);
     text(box, card.optString("summary"), 16);
     CheckBox lock = new CheckBox(main);
-    lock.setText("Защитить эти 15 минут от перегенерации");
+    lock.setText("Сохранять при обновлении сводки");
     lock.setChecked(store.getBoolean("lock:" + id, false));
     box.addView(lock);
     dialog(
