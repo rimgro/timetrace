@@ -369,6 +369,54 @@ const SYSTEM: &str = r#"Разбери журнал на русском по з�
 Реальное переключение на другую цель (например чат или игру) выдели отдельно даже если оно короткое: календарь вложит его в основную задачу по длительности. Не объединяй через разрывы. changes — смены картинки. media и движение без ввода могут быть просмотром фильма, не простоем. idle — вероятный простой.
 Верни только JSON {"blocks":[{"first":0,"last":1,"title":"...","project":null,"category":"work","summary":"...","unsure":false}]}. first и last — включительные id, покрой все сцены по порядку один раз. Категории work, personal, distraction, idle, system. Если нужен крупный кадр, поставь unsure:true."#;
 
+/// Foreground sessions from clients without desktop screen capture.
+/// Input tuples are (Unix milliseconds, duration seconds, application, domain).
+pub async fn analyze_sessions(
+    rows: Vec<(i64, u32, String, String)>,
+    cfg: &Config,
+    client: &dyn LlmClient,
+) -> Result<Vec<GeneratedCard>> {
+    let mut scenes: Vec<Scene> = Vec::new();
+    for (ms, seconds, app, host) in rows {
+        let start = DateTime::from_timestamp_millis(ms)
+            .ok_or_else(|| CoreError::journal("Некорректное время"))?;
+        if seconds == 0 {
+            continue;
+        }
+        if let Some(prev) = scenes.last_mut() {
+            if start <= prev.start {
+                return Err(CoreError::journal("Порядок сеансов"));
+            }
+            if (start - prev.end).num_milliseconds() <= 1500 {
+                prev.end = start;
+            }
+        }
+        scenes.push(Scene {
+            id: scenes.len(),
+            start,
+            end: start + Duration::seconds(seconds.into()),
+            context: if host.is_empty() { vec![] } else { vec![host] },
+            text: vec![],
+            apps: vec![app],
+            changes: 1,
+            media: false,
+            idle: false,
+            inputs: 0,
+            signals: vec![],
+            since_input_secs: None,
+            shots: vec![],
+        });
+    }
+    let mut cards = Vec::new();
+    for chunk in scenes.chunks_mut(64) {
+        for (i, s) in chunk.iter_mut().enumerate() {
+            s.id = i;
+        }
+        cards.extend(analyze(chunk, cfg, client).await?.0);
+    }
+    Ok(cards)
+}
+
 pub(super) async fn analyze(
     scenes: &[Scene],
     cfg: &Config,

@@ -46,6 +46,18 @@ pub(super) fn output(response: &Value) -> Result<String> {
         .ok_or_else(|| CoreError::llm("Responses: нет текста в ответе"))
 }
 
+const SLAVA_BASE: &str = "https://lgb.my.to:9443/v1";
+
+pub fn slava_client(model: &str, key: String, http: reqwest::Client) -> impl LlmClient {
+    Responses {
+        model: model.into(),
+        url: format!("{SLAVA_BASE}/responses"),
+        key,
+        slava: true,
+        http,
+    }
+}
+
 struct Responses {
     model: String,
     url: String,
@@ -67,10 +79,7 @@ pub(super) fn build(cfg: &Config) -> Arc<dyn LlmClient> {
     }
     let slava = cfg.llm.provider == "slava";
     let (base, key) = if slava {
-        (
-            "https://lgb.my.to:9443/v1",
-            std::env::var("SLAVA_API_KEY").ok(),
-        )
+        (SLAVA_BASE, std::env::var("SLAVA_API_KEY").ok())
     } else {
         let Some(base) = cfg.llm.base_url.as_deref() else {
             return unavailable("Укажите llm.baseUrl для Responses API");

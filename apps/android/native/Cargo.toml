@@ -1,0 +1,17 @@
+[package]
+name = "timetrace-mobile"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+timetrace-core.workspace = true
+anyhow.workspace = true
+jni = "0.21"
+serde_json.workspace = true
+tokio.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+webpki-root-certs = "1"

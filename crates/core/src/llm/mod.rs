@@ -10,6 +10,7 @@ pub mod genai_provider;
 mod go;
 pub mod mock;
 mod responses;
+pub use responses::slava_client;
 mod zen;
 
 use std::sync::Arc;
