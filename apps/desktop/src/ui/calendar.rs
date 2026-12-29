@@ -75,6 +75,7 @@ fn event_periods(events: &[CaptureEvent]) -> Vec<EventPeriod> {
 }
 
 const EDGE: f32 = 20.0;
+const MIN_BLOCK_HEIGHT: f32 = 30.0; // Includes the 2px gap between cards.
 const MAX_SCALE: f32 = 12.0;
 const CLOCK: TextStyle = TextStyle::new(12.0, 500.0).features("'tnum' 1");
 
@@ -122,7 +123,7 @@ impl Block {
     }
 }
 
-/// A single linear ruler for cards, pins, gaps and the zoom anchor.
+/// Short blocks stretch the shared ruler for cards, pins and the zoom anchor.
 pub struct DayLayout {
     start: f32,
     end: f32,
@@ -136,10 +137,27 @@ impl DayLayout {
         self.y_at(self.end) + EDGE
     }
     pub fn y_at(&self, m: f32) -> f32 {
-        EDGE + (m.clamp(self.start, self.end) - self.start) * self.scale
+        let m = m.clamp(self.start, self.end);
+        let i = self.blocks.partition_point(|b| b.start <= m);
+        let Some(b) = self.blocks[..i].last() else {
+            return EDGE + (m - self.start) * self.scale;
+        };
+        if m < b.end {
+            b.top + (m - b.start) / b.len() * (b.bottom - b.top)
+        } else {
+            b.bottom + (m - b.end) * self.scale
+        }
     }
     pub fn minute_at(&self, y: f32) -> f32 {
-        (self.start + (y - EDGE) / self.scale).clamp(self.start, self.end)
+        let i = self.blocks.partition_point(|b| b.top <= y);
+        let Some(b) = self.blocks[..i].last() else {
+            return self.start + (y - EDGE).max(0.) / self.scale;
+        };
+        if y < b.bottom {
+            b.start + (y - b.top) / (b.bottom - b.top) * b.len()
+        } else {
+            (b.end + (y - b.bottom) / self.scale).min(self.end)
+        }
     }
     pub fn max_zoom(&self) -> f32 {
         MAX_SCALE / self.fit
@@ -194,9 +212,11 @@ pub fn day_layout_for(day: &Day, timeline: &api::Timeline, zoom: f32, height: f3
     let fit = ((height - 2. * EDGE).max(1.) / (end - start).max(1.)).min(2.5);
     let scale = (fit * zoom.max(1.)).min(MAX_SCALE);
     let mut blocks = grouping::visible(day, timeline, blocks, scale, zoom);
+    let (mut minute, mut y) = (start, EDGE);
     for b in &mut blocks {
-        b.top = EDGE + (b.start - start) * scale;
-        b.bottom = EDGE + (b.end - start) * scale;
+        b.top = y + (b.start - minute) * scale;
+        b.bottom = b.top + (b.len() * scale).max(MIN_BLOCK_HEIGHT);
+        (minute, y) = (b.end, b.bottom);
     }
     DayLayout {
         start,
@@ -218,10 +238,7 @@ fn zoom_at(s: &mut AppState, factor: f32, pointer: f32, scroll: f32, tx: &mut Tx
         return;
     }
     let minute = before.minute_at(scroll + pointer);
-    let after = DayLayout {
-        scale: before.fit * zoom,
-        ..before
-    };
+    let after = day_layout_for(&snap.day, &snap.timeline, zoom, height);
     let y = (after.y_at(minute) - pointer).clamp(0.0, (after.total() - height).max(0.0));
     s.zoom = zoom;
     tx.scroll_to_instant("day-feed", 0.0, y);
@@ -321,10 +338,7 @@ pub fn activity_feed(s: &AppState, day: &Day, timeline: &api::Timeline, p: &Pale
             }
             Item::Span(i) => {
                 let span = &timeline.spans[i];
-                (
-                    &span.start,
-                    calendar_span(s, span, &tokens, p, b.bottom - b.top),
-                )
+                (&span.start, calendar_span(s, span, &tokens, p))
             }
         };
         if width <= 451.0 && b.top - last_label >= 17. && (!today || (now_y - b.top).abs() >= 17.0)
@@ -588,9 +602,6 @@ fn calendar_card(s: &AppState, day: &Day, block: &Block, locked: bool, p: &Palet
             s.set_zoom(s.zoom * zoom_factor);
             s.jump_to_minute(minute);
         });
-    if h < 22. {
-        return block;
-    }
     block.child(
         row()
             .group_opacity(if matches { 1.0 } else { 0.32 }, 1.0)
@@ -601,7 +612,7 @@ fn calendar_card(s: &AppState, day: &Day, block: &Block, locked: bool, p: &Palet
     )
 }
 
-fn calendar_span(s: &AppState, span: &Span, tokens: &[&str], p: &Palette, height: f32) -> El {
+fn calendar_span(s: &AppState, span: &Span, tokens: &[&str], p: &Palette) -> El {
     let title = if span.title.trim().is_empty() {
         "Предпросмотр".to_string()
     } else {
@@ -640,9 +651,6 @@ fn calendar_span(s: &AppState, span: &Span, tokens: &[&str], p: &Palette, height
         .help(format!("{title} · {times} · {duration}"))
         .on_press(move |s: &mut AppState| s.select_span(&selected))
         .hover_group();
-    if height < 22. {
-        return frame;
-    }
     frame.child(
         row()
             .group_opacity(if matches { 1.0 } else { 0.32 }, 1.0)
@@ -838,7 +846,9 @@ mod tests {
         let layout = day_layout_for(&day, &api::Timeline::default(), 1.0, 500.0);
         assert!(layout.total() <= 500.01);
         for b in &layout.blocks {
-            assert!((b.bottom - b.top - (b.end - b.start) * layout.scale).abs() < 0.001);
+            assert!(b.bottom - b.top >= MIN_BLOCK_HEIGHT);
+            assert_eq!(layout.y_at(b.start), b.top);
+            assert_eq!(layout.y_at(b.end), b.bottom);
             let mid = (b.start + b.end) * 0.5;
             assert!((layout.minute_at(layout.y_at(mid)) - mid).abs() < 0.001);
         }
