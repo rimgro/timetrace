@@ -184,12 +184,32 @@ public class Main extends Activity {
         .forEach(
             e -> text(page, db.label(e.getKey()) + "   ·   " + Diary.duration(e.getValue()), 16));
     if (n == 0) {
+      new Journal(db).render(this, date);
       text(page, "Хронология", 22);
       for (String s : timeline) text(page, s, 15);
     }
   }
 
   void limits() {
+    button(
+        page,
+        "GPT-6 Luna · ключ Slava API",
+        () -> {
+          EditText key = new EditText(this);
+          key.setInputType(129);
+          key.setHint("Оставь пустым для встроенного ключа");
+          new AlertDialog.Builder(this)
+              .setView(key)
+              .setPositiveButton(
+                  "Сохранить",
+                  (d, w) ->
+                      getSharedPreferences("luna", 0)
+                          .edit()
+                          .putString("key", key.getText().toString().trim())
+                          .apply())
+              .setNegativeButton("Отмена", null)
+              .show();
+        });
     button(page, "＋ Приложение или группа", () -> edit(null, false));
     button(page, "＋ Сайт в Chrome", () -> edit(null, true));
     for (String r : db.rules()) {

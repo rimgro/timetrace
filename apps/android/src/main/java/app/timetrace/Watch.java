@@ -11,7 +11,9 @@ import android.view.*;
 import android.view.accessibility.*;
 import android.widget.*;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.*;
+import org.json.*;
 
 public class Watch extends AccessibilityService {
   static boolean active;
@@ -95,7 +97,19 @@ public class Watch extends AccessibilityService {
     dismiss();
   }
 
+  long nextAnalysis;
+
   void inspect() {
+    long wall = System.currentTimeMillis();
+    if (wall >= nextAnalysis) {
+      nextAnalysis = (wall / Journal.WINDOW + 1) * Journal.WINDOW;
+      Journal journal = new Journal(db);
+      if (journal.store.getBoolean("auto", false)) {
+        journal.generate(LocalDate.now(), false, () -> {});
+        if (LocalTime.now().getHour() == 0)
+          journal.generate(LocalDate.now().minusDays(1), false, () -> {});
+      }
+    }
     if (!getSystemService(PowerManager.class).isInteractive()
         || getSystemService(KeyguardManager.class).isKeyguardLocked()) {
       reset();
@@ -143,6 +157,7 @@ public class Watch extends AccessibilityService {
       int limit = db.limit(rule);
       if (elapsed > 0 && usage.containsKey(rule)) usage.put(rule, usage.get(rule) + elapsed);
       int used = usage.computeIfAbsent(rule, db::used);
+      if (limit < 0 && now < (rule.startsWith("@") ? siteUntil : appUntil)) continue;
       if (limit < 0) {
         blocked = rule;
         break;
@@ -199,6 +214,14 @@ public class Watch extends AccessibilityService {
           performGlobalAction(GLOBAL_ACTION_HOME);
           reset();
         });
+    button(
+        chat,
+        "Экстренный пропуск · 5 мин",
+        () -> {
+          appUntil = SystemClock.elapsedRealtime() + 300000L;
+          if (!host.isEmpty()) siteUntil = appUntil;
+          dismiss();
+        });
     if (limit < 0) {
       text(chat, "Доступ закрыт в настройках лимитов.", 18);
       return;
@@ -212,58 +235,75 @@ public class Watch extends AccessibilityService {
         v -> {
           yes.setEnabled(false);
           text(chat, "Зачем заходишь? Что хочешь успеть?", 19);
-          EditText reason = input(chat, "Например, ответить другу");
-          Button send = button(chat, "Ответить", () -> {});
+          text(
+              chat,
+              "Luna получит цель, приложение, фокус и потраченное время через Slava API.",
+              14);
+          ArrayList<String> history = new ArrayList<>();
+          Map<String, Object> data = new HashMap<>();
+          data.put("target", target);
+          data.put("focus", focus);
+          data.put("usedSeconds", usage.get(rule));
+          data.put("limitMinutes", limit);
+          data.put("chat", history);
+          EditText message = input(chat, "Например, ответить другу");
+          Button send = button(chat, "Отправить Luna", () -> {});
+          TextView status = text(chat, "", 16);
+          Button accept = button(chat, "", () -> {});
+          accept.setVisibility(View.GONE);
+          ScrollView current = overlay;
           send.setOnClickListener(
               w -> {
-                String s = reason.getText().toString().trim().toLowerCase(Locale.ROOT);
-                if (s.length() < 3) {
-                  reason.setError("Напиши цель");
+                String prompt = message.getText().toString().trim();
+                if (prompt.isEmpty()) {
+                  message.setError("Напиши цель или встречное предложение");
                   return;
                 }
-                reason.setEnabled(false);
-                send.setVisibility(View.GONE);
-                int offer =
-                    s.matches(".*(ответ|напис|сообщ|личк|лс).*")
-                        ? 3
-                        : s.matches(".*(видео|урок|звон|созвон).*") ? 15 : 5;
-                text(chat, "Предлагаю " + offer + " мин. Сколько тебе нужно?", 18);
-                EditText request = input(chat, "Минуты");
-                request.setInputType(2);
-                request.setText("" + offer);
-                request.selectAll();
-                TextView pass = text(chat, "🎟   " + target + "   ·   " + offer + " мин", 22);
-                Button accept = button(chat, "Взять пропуск на " + offer + " мин", () -> {});
-                int[] agreed = {offer};
-                button(
-                    chat,
-                    "Договориться о другом времени",
-                    () -> {
-                      int n;
-                      try {
-                        n = Integer.parseInt(request.getText().toString());
-                      } catch (Exception e) {
-                        n = 0;
-                      }
-                      if (n < 1 || n > 180) {
-                        request.setError("1–180 мин");
+                history.add("Я: " + prompt);
+                send.setEnabled(false);
+                message.setEnabled(false);
+                accept.setVisibility(View.GONE);
+                status.setText("Luna думает…");
+                java.util.function.Consumer<String> fail =
+                    error -> {
+                      if (overlay != current) return;
+                      history.remove(history.size() - 1);
+                      send.setEnabled(true);
+                      message.setEnabled(true);
+                      status.setText(
+                          error + ". Попробуй ещё раз или используй экстренный пропуск.");
+                    };
+                Luna.ask(
+                    this,
+                    new JSONObject(data),
+                    answer -> {
+                      if (overlay != current) return;
+                      String reply = answer.optString("reply", "").trim();
+                      int minutes = answer.optInt("minutes", -1);
+                      if (reply.isEmpty() || minutes < 0 || minutes > 180) {
+                        fail.accept("Некорректный ответ Luna");
                         return;
                       }
-                      agreed[0] = n;
-                      pass.setText("Договорились!\n🎟   " + target + "   ·   " + n + " мин");
-                      accept.setText("Взять пропуск на " + n + " мин");
-                    });
-                accept.setOnClickListener(
-                    x -> {
-                      long until = SystemClock.elapsedRealtime() + agreed[0] * 60000L;
-                      if (rule.startsWith("@")) siteUntil = until;
-                      else appUntil = until;
-                      dismiss();
-                    });
-                overlay.post(
-                    () -> {
-                      if (overlay != null) overlay.fullScroll(View.FOCUS_DOWN);
-                    });
+                      history.add("Luna: " + reply + " [" + minutes + " мин]");
+                      message.setText("");
+                      message.setHint("Ответить или предложить другое время");
+                      message.setEnabled(true);
+                      send.setEnabled(true);
+                      status.setText(String.join("\n\n", history));
+                      if (minutes > 0) {
+                        accept.setText("🎟  Открыть · " + minutes + " мин");
+                        accept.setVisibility(View.VISIBLE);
+                        accept.setOnClickListener(
+                            x -> {
+                              long until = SystemClock.elapsedRealtime() + minutes * 60000L;
+                              if (rule.startsWith("@")) siteUntil = until;
+                              else appUntil = until;
+                              dismiss();
+                            });
+                      }
+                      current.post(() -> current.fullScroll(View.FOCUS_DOWN));
+                    },
+                    fail);
               });
         });
   }
