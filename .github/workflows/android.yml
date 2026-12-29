@@ -2,9 +2,13 @@ name: Android
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths: ['apps/android/**', 'crates/core/**', '.github/workflows/android.yml']
+permissions:
+  contents: read
 jobs:
   apk:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -15,10 +19,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: android-debug-v1
       - run: rustup target add aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
       - name: Build shared diary for ARM64
@@ -30,9 +30,28 @@ jobs:
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
           CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_STRIP=true cargo build --locked --release --target aarch64-linux-android -p timetrace-mobile
           install -D target/aarch64-linux-android/release/libtimetrace_mobile.so apps/android/src/main/jniLibs/arm64-v8a/libtimetrace_mobile.so
-      - run: gradle -p apps/android assembleDebug
+      - run: gradle -p apps/android assembleRelease -PandroidBuildNumber="$GITHUB_RUN_NUMBER"
+      - name: Sign release and verify update identity
+        env:
+          SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 }}
+          SIGNING_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/timetrace.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$SIGNING_KEY" | base64 --decode > "$key"
+          unset SIGNING_KEY
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          apk="Timetrace-$GITHUB_RUN_NUMBER.apk"
+          "$tools" sign --ks "$key" --ks-type PKCS12 --ks-key-alias timetrace \
+            --ks-pass env:SIGNING_PASSWORD --key-pass env:SIGNING_PASSWORD \
+            --out "$apk" apps/android/build/outputs/apk/release/*-unsigned.apk
+          unset SIGNING_PASSWORD
+          "$tools" verify --print-certs "$apk" | tee "$RUNNER_TEMP/cert.txt"
+          grep -Fxq 'Signer #1 certificate SHA-256 digest: 21a9f456a46166a0bf7f038e8bcc0f9ba201217cc3ddc266be698441af2e86dc' "$RUNNER_TEMP/cert.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: Timetrace-Android
-          path: apps/android/build/outputs/apk/debug/*.apk
+          path: Timetrace-*.apk
           if-no-files-found: error
