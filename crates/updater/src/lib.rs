@@ -710,19 +710,27 @@ fn install_zip_windows(zip: &Path) -> Result<(), Error> {
     std::fs::write(&script_path, windows_apply_script(zip, &dir))?;
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    // DETACHED_PROCESS overrides CREATE_NO_WINDOW and can make Windows
+    // PowerShell exit successfully without executing the script.
+    let log_dir = data_dir().join("logs");
+    std::fs::create_dir_all(&log_dir)?;
+    let log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_dir.join("updater.log"))?;
     let spawned = std::process::Command::new("powershell.exe")
         .args([
             "-NoProfile",
             "-NonInteractive",
             "-ExecutionPolicy",
             "Bypass",
-            "-WindowStyle",
-            "Hidden",
             "-File",
         ])
         .arg(&script_path)
-        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+        .stdin(std::process::Stdio::null())
+        .stdout(log.try_clone()?)
+        .stderr(log)
+        .creation_flags(CREATE_NO_WINDOW)
         .spawn();
     if let Err(err) = spawned {
         let _ = std::fs::remove_file(&script_path);
@@ -739,6 +747,7 @@ fn windows_apply_script(zip: &Path, install: &Path) -> String {
 $ErrorActionPreference = "Stop"
 $zip = {zip}
 $install = {install}
+Write-Output "$(Get-Date -Format o) Applying $zip"
 $names = @("Timetrace", "timetrace-desktop", "timetrace-engine")
 for ($i = 0; $i -lt 400; $i++) {{
     $running = Get-Process -Name $names -ErrorAction SilentlyContinue
@@ -748,7 +757,7 @@ for ($i = 0; $i -lt 400; $i++) {{
 Start-Sleep -Milliseconds 400
 if (Get-Process -Name $names -ErrorAction SilentlyContinue) {{
     # The app did not quit; leave it alone rather than force a half-update.
-    exit 1
+    throw "Timed out waiting for Timetrace to exit"
 }}
 $tmp = Join-Path $env:TEMP ("timetrace-unpack-" + [guid]::NewGuid().ToString("N"))
 try {{
