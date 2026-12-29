@@ -322,6 +322,7 @@ jobs:
           Copy-Item target/release/timetrace-launcher.exe stage/Timetrace.exe
           Copy-Item apps/desktop/target/release/timetrace-desktop.exe stage/timetrace-desktop.exe
           Copy-Item packaging/windows/install.ps1 stage/install.ps1
+          Copy-Item packaging/windows/install.cmd stage/install.cmd
           Copy-Item README.md stage/README.md
           Compress-Archive -Path stage/* -DestinationPath dist/Timetrace-Windows-x86_64.zip -Force
           Get-ChildItem dist
