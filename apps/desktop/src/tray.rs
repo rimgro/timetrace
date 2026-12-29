@@ -33,7 +33,7 @@ pub fn install(handle: AppHandle<AppState>) -> Option<Tray> {
             }
             "updates" => {
                 handle.update(|s: &mut AppState, tx| {
-                    s.updates.check(s.prefs.allow_prerelease);
+                    s.check_updates();
                     tx.instant();
                 });
             }

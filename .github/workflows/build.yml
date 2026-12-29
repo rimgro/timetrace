@@ -21,6 +21,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  TIMETRACE_NIGHTLY: ${{ github.run_number }}.${{ github.run_attempt }}
 
 jobs:
   windows:
@@ -85,6 +86,6 @@ jobs:
             gh release delete nightly --repo "$REPO" --yes --cleanup-tag
           fi
           gh release create nightly --repo "$REPO" --target "$SHA" --prerelease \
-            --title "Timetrace nightly" \
-            --notes "Latest build from main (${SHA:0:7}). Download Timetrace-Windows-x86_64.zip, unzip, run install.ps1 to update." \
+            --title "Timetrace nightly $TIMETRACE_NIGHTLY" \
+            --notes "main · ${SHA:0:7}" \
             Timetrace-Windows-x86_64.zip SHA256SUMS.txt

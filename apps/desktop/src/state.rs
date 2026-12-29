@@ -176,21 +176,25 @@ impl AppState {
 
     /// Asks GitHub for a newer release; the answer lands in `poll`.
     pub fn check_updates(&mut self) {
-        self.updates.check(self.prefs.allow_prerelease);
+        self.updates
+            .check(self.prefs.allow_prerelease, self.prefs.nightly);
     }
 
-    /// Downloads and applies the release the last check found.
+    /// Apply the verified download.
     pub fn install_update(&mut self) {
-        if let Some(release) = self.updates.available().cloned() {
-            self.updates.install(release);
-        }
+        self.updates.install();
     }
 
     /// Changes a desktop preference and writes it to disk.
     pub fn set_pref(&mut self, change: impl FnOnce(&mut Prefs)) {
+        let channel = (self.prefs.nightly, self.prefs.allow_prerelease);
         change(&mut self.prefs);
         if !self.fixture {
             self.prefs.save();
+            if channel != (self.prefs.nightly, self.prefs.allow_prerelease) {
+                self.updates.channel_changed();
+                self.check_updates();
+            }
         }
     }
 
@@ -550,7 +554,7 @@ impl AppState {
 
     pub fn poll(&mut self, tx: &mut rune::Tx) -> bool {
         let mut changed = false;
-        if self.updates.poll(tx) {
+        if self.updates.poll(tx, &self.prefs) {
             if let Some(release) = self.updates.available() {
                 self.notice = Some(format!("Доступно обновление {}", release.tag_name));
             }

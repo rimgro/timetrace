@@ -1167,7 +1167,10 @@ pub(super) fn settings_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
         .fill(p.panel)
         .border(1.0, p.line)
         .color(p.text)
-        .placeholder("slava | responses | mock | zen | go | genai | none", p.faint)
+        .placeholder(
+            "slava | responses | mock | zen | go | genai | none",
+            p.faint,
+        )
         .on_edit(|s: &mut AppState| &mut s.settings_provider);
 
     let model_card = settings_card("Модель", &p)
@@ -1383,7 +1386,12 @@ pub(super) fn settings_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
                     .font(NUM)
                     .color(p.faint),
                 )
-                .child(ghost_chip("GitHub Releases", &p)),
+                .child(ghost_chip(
+                    &timetrace_updater::NIGHTLY
+                        .map(|n| format!("Nightly {n}"))
+                        .unwrap_or_else(|| "GitHub Releases".into()),
+                    &p,
+                )),
         )
         .child(
             text(s.updates.status_line())
@@ -1411,16 +1419,23 @@ pub(super) fn settings_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
             update_card = update_card.child(text(notes).font(SMALL).color(p.muted).wrap().w_full());
         }
     }
-    let working = matches!(s.updates.phase, UpdatePhase::Working(_));
+    #[cfg(windows)]
+    {
+        update_card = update_card.child(pref_toggle(
+            "Nightly",
+            "Получать свежие сборки из main вместо версионных релизов",
+            s.prefs.nightly,
+            |prefs| prefs.nightly = !prefs.nightly,
+            &p,
+        ));
+    }
     let mut update_buttons = row()
         .gap(8.0)
         .child(button("Проверить", &p, false).on_press(|s: &mut AppState| s.check_updates()));
-    if let Some(release) = &release
-        && !working
-    {
+    if let Some(release) = &release {
         if s.updates.support.is_supported() {
             update_buttons = update_buttons.child(
-                button(format!("Установить {}", release.tag_name), &p, true)
+                button("Обновить и перезапустить", &p, true)
                     .on_press(|s: &mut AppState| s.install_update()),
             );
         } else if !release.html_url.is_empty() {
@@ -1449,15 +1464,15 @@ pub(super) fn settings_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
             &p,
         ))
         .child(pref_toggle(
-            "Проверять обновления",
-            "Раз в несколько часов, без участия пользователя",
+            "Автозагрузка обновлений",
+            "При запуске и каждые 6 часов. Установка по кнопке",
             s.prefs.auto_check_updates,
             |prefs| prefs.auto_check_updates = !prefs.auto_check_updates,
             &p,
         ))
         .child(pref_toggle(
             "Предварительные релизы",
-            "Показывать -rc и -beta сборки",
+            "Показывать -rc и -beta при выключенном Nightly",
             s.prefs.allow_prerelease,
             |prefs| prefs.allow_prerelease = !prefs.allow_prerelease,
             &p,

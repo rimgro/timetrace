@@ -20,6 +20,7 @@ pub struct Prefs {
     pub auto_check_updates: bool,
     /// Offer `-rc`/`-beta` releases as well.
     pub allow_prerelease: bool,
+    pub nightly: bool,
 }
 
 impl Default for Prefs {
@@ -30,6 +31,7 @@ impl Default for Prefs {
             hide_dock_icon: true,
             auto_check_updates: true,
             allow_prerelease: false,
+            nightly: cfg!(windows) && timetrace_updater::NIGHTLY.is_some(),
         }
     }
 }

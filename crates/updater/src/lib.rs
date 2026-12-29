@@ -278,6 +278,26 @@ impl Updater {
         Ok(newest(releases, &self.current, allow_prerelease))
     }
 
+    pub fn check_nightly(&self) -> Result<Option<Release>, Error> {
+        let url = format!(
+            "{API}/repos/{}/{}/releases/tags/nightly",
+            self.owner, self.repo
+        );
+        let release: Release = serde_json::from_str(&self.get_text(&url)?)
+            .map_err(|err| Error::Other(err.to_string()))?;
+        let build = release
+            .name
+            .as_deref()
+            .and_then(|name| name.strip_prefix("Timetrace nightly "))
+            .and_then(nightly_number)
+            .ok_or_else(|| Error::Other("Нет номера nightly".into()))?;
+        if release.tag_name != "nightly" || release.draft || release.platform_asset().is_none() {
+            return Err(Error::Other("Сборка nightly недоступна".into()));
+        }
+        let current = NIGHTLY.and_then(nightly_number).unwrap_or_default();
+        Ok((build > current).then_some(release))
+    }
+
     /// Fetches the checksum file of a release.
     pub fn checksums(&self, release: &Release) -> Result<Option<String>, Error> {
         let Some(asset) = release.asset(CHECKSUMS_ASSET) else {
@@ -339,6 +359,14 @@ impl Updater {
         release: &Release,
         progress: impl FnMut(u64, u64),
     ) -> Result<PathBuf, Error> {
+        self.stage_verified(release, progress).map(|(path, _)| path)
+    }
+
+    pub fn stage_verified(
+        &self,
+        release: &Release,
+        progress: impl FnMut(u64, u64),
+    ) -> Result<(PathBuf, String), Error> {
         let asset = release.platform_asset().ok_or_else(|| {
             Error::Other(format!(
                 "release {} has no {} asset",
@@ -358,7 +386,7 @@ impl Updater {
         let dir = updates_dir().join(release.tag_name.trim_start_matches('v'));
         let dest = dir.join(&asset.name);
         if dest.exists() && sha256_file(&dest).is_ok_and(|actual| actual == expected) {
-            return Ok(dest);
+            return Ok((dest, expected));
         }
         if dest.exists() {
             let _ = std::fs::remove_file(&dest);
@@ -372,11 +400,18 @@ impl Updater {
                 asset.name
             )));
         }
-        Ok(dest)
+        Ok((dest, expected))
     }
 }
 
-/// The newest release newer than `current`, if any.
+/// GitHub Actions run number and attempt embedded in nightly builds.
+pub const NIGHTLY: Option<&str> = option_env!("TIMETRACE_NIGHTLY");
+
+fn nightly_number(raw: &str) -> Option<(u64, u64)> {
+    let (run, attempt) = raw.split_once('.')?;
+    Some((run.parse().ok()?, attempt.parse().ok()?))
+}
+
 fn newest(releases: Vec<Release>, current: &Version, allow_prerelease: bool) -> Option<Release> {
     releases
         .into_iter()

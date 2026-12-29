@@ -783,7 +783,13 @@ fn sidebar(s: &AppState, p: &Palette, height: f32) -> El {
         );
     }
     let mut tools = row().w_full().center_y().gap(2.0);
-    if let Some(release) = s.updates.available() {
+    if s.updates.available().is_some() && s.updates.support.is_supported() {
+        tools = tools.child(
+            button("Обновить и перезапустить", p, true)
+                .key("update-chip")
+                .on_press(|s: &mut AppState| s.install_update()),
+        );
+    } else if let Some(release) = s.updates.available() {
         tools = tools.child(
             text(format!("↑ {}", release.tag_name))
                 .font(SMALL)

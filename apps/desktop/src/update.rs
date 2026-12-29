@@ -19,13 +19,18 @@ pub const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
 #[derive(Debug, Clone)]
 pub enum Job {
-    Check { allow_prerelease: bool },
-    Install(Release),
+    Check {
+        allow_prerelease: bool,
+        nightly: bool,
+    },
+    Download(Release),
+    Install(std::path::PathBuf, String),
 }
 
 #[derive(Debug, Clone)]
 pub enum Outcome {
     Checked(Option<Release>),
+    Ready(Release, std::path::PathBuf, String),
     Installed,
 }
 
@@ -36,11 +41,8 @@ pub enum Phase {
     UpToDate,
     Available(Release),
     Working(Release),
-    Failed {
-        message: String,
-        /// The release that failed to install, so the card can offer a retry.
-        release: Option<Release>,
-    },
+    Installing,
+    Failed { message: String },
 }
 
 #[derive(Default)]
@@ -76,12 +78,14 @@ impl Progress {
 }
 
 pub struct UpdateState {
-    latest: Latest<(Job, Result<Outcome, String>)>,
+    latest: Latest<Result<Outcome, String>>,
     pub phase: Phase,
     pub last_check: Option<Instant>,
     /// After a failure, wait until this moment instead of the full interval.
     pub retry_at: Option<Instant>,
     pub progress: Arc<Progress>,
+    staged: Option<(std::path::PathBuf, String)>,
+    recheck: bool,
     pub support: InstallSupport,
 }
 
@@ -93,6 +97,8 @@ impl Default for UpdateState {
             last_check: None,
             retry_at: None,
             progress: Arc::new(Progress::default()),
+            staged: None,
+            recheck: false,
             support: updater::install_support(),
         }
     }
@@ -104,7 +110,10 @@ impl UpdateState {
     }
 
     pub fn busy(&self) -> bool {
-        matches!(self.phase, Phase::Checking | Phase::Working(_))
+        matches!(
+            self.phase,
+            Phase::Checking | Phase::Working(_) | Phase::Installing
+        )
     }
 
     /// True on first use and once `CHECK_EVERY` has passed since the last try.
@@ -119,54 +128,67 @@ impl UpdateState {
 
     pub fn available(&self) -> Option<&Release> {
         match &self.phase {
-            Phase::Available(release) | Phase::Working(release) => Some(release),
-            Phase::Failed {
-                release: Some(release),
-                ..
-            } => Some(release),
+            Phase::Available(release) => Some(release),
             _ => None,
         }
     }
 
+    pub fn channel_changed(&mut self) {
+        self.recheck = self.busy();
+    }
+
     /// Starts a release check. Returns false when one is already running.
-    pub fn check(&mut self, allow_prerelease: bool) -> bool {
+    pub fn check(&mut self, allow_prerelease: bool, nightly: bool) -> bool {
         if self.busy() {
             return false;
         }
+        self.staged = None;
         self.phase = Phase::Checking;
         self.last_check = Some(Instant::now());
         self.retry_at = None;
         self.progress.reset();
         let progress = self.progress.clone();
-        self.latest
-            .request(Job::Check { allow_prerelease }, move |job| {
-                (job.clone(), run(job, progress))
-            });
+        self.latest.request(
+            Job::Check {
+                allow_prerelease,
+                nightly,
+            },
+            move |job| run(job, progress),
+        );
         true
     }
 
-    /// Downloads, verifies and schedules the install of `release`.
-    ///
-    /// On success the app quits so the detached helper can swap the bundle.
-    pub fn install(&mut self, release: Release) -> bool {
-        if self.busy() || !self.support.is_supported() {
+    pub fn install(&mut self) -> bool {
+        let Some((path, digest)) = self.staged.take() else {
             return false;
-        }
-        self.phase = Phase::Working(release.clone());
-        self.progress.reset();
+        };
+        self.phase = Phase::Installing;
         let progress = self.progress.clone();
-        self.latest.request(Job::Install(release), move |job| {
-            (job.clone(), run(job, progress))
-        });
+        self.latest
+            .request(Job::Install(path, digest), move |job| run(job, progress));
         true
     }
 
     /// Applies a landed worker result. Returns true when anything changed.
-    pub fn poll(&mut self, tx: &mut Tx) -> bool {
-        let Some((job, result)) = self.latest.take() else {
+    pub fn poll(&mut self, tx: &mut Tx, prefs: &crate::prefs::Prefs) -> bool {
+        let Some(result) = self.latest.take() else {
             return false;
         };
+        if std::mem::take(&mut self.recheck) && !matches!(self.phase, Phase::Installing) {
+            self.phase = Phase::Idle;
+            return self.check(prefs.allow_prerelease, prefs.nightly);
+        }
         match result {
+            Ok(Outcome::Checked(Some(release))) if self.support.is_supported() => {
+                self.phase = Phase::Working(release.clone());
+                let progress = self.progress.clone();
+                self.latest
+                    .request(Job::Download(release), move |job| run(job, progress));
+            }
+            Ok(Outcome::Ready(release, path, digest)) => {
+                self.staged = Some((path, digest));
+                self.phase = Phase::Available(release);
+            }
             Ok(Outcome::Checked(Some(release))) => {
                 self.retry_at = None;
                 self.phase = Phase::Available(release);
@@ -182,11 +204,7 @@ impl UpdateState {
             }
             Err(message) => {
                 self.retry_at = Some(Instant::now() + Duration::from_secs(30 * 60));
-                let release = match job {
-                    Job::Install(release) => Some(release),
-                    Job::Check { .. } => None,
-                };
-                self.phase = Phase::Failed { message, release };
+                self.phase = Phase::Failed { message };
             }
         }
         true
@@ -194,6 +212,7 @@ impl UpdateState {
 
     pub fn status_line(&self) -> String {
         match &self.phase {
+            Phase::Installing => "Устанавливаю обновление…".into(),
             Phase::Idle => "Обновления ещё не проверялись.".into(),
             Phase::Checking => "Проверяю релизы на GitHub…".into(),
             Phase::UpToDate => "Установлена последняя версия.".into(),
@@ -217,14 +236,27 @@ impl UpdateState {
 fn run(job: Job, progress: Arc<Progress>) -> Result<Outcome, String> {
     let updater = updater::Updater::from_env();
     match job {
-        Job::Check { allow_prerelease } => updater
-            .check(allow_prerelease)
-            .map(Outcome::Checked)
-            .map_err(friendly),
-        Job::Install(release) => {
-            let archive = updater
-                .stage(&release, |done, total| progress.publish(done, total))
+        Job::Check {
+            allow_prerelease,
+            nightly,
+        } => {
+            let result = if nightly {
+                updater.check_nightly()
+            } else {
+                updater.check(allow_prerelease)
+            };
+            result.map(Outcome::Checked).map_err(friendly)
+        }
+        Job::Download(release) => {
+            let (archive, digest) = updater
+                .stage_verified(&release, |done, total| progress.publish(done, total))
                 .map_err(friendly)?;
+            Ok(Outcome::Ready(release, archive, digest))
+        }
+        Job::Install(archive, digest) => {
+            if updater::sha256_file(&archive).map_err(friendly)? != digest {
+                return Err("Архив изменился. Проверьте обновления ещё раз.".into());
+            }
             updater::install_zip(&archive).map_err(friendly)?;
             Ok(Outcome::Installed)
         }
