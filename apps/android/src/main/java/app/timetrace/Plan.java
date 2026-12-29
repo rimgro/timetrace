@@ -15,31 +15,52 @@ final class Plan {
   Set<String> apps;
 
   static void check(boolean valid) throws JSONException {
-    if (!valid) throw new JSONException("Invalid setting");
+    if (!valid) throw new JSONException("Проверь поля и значения настроек.");
   }
 
   static void keys(JSONObject o, String... allowed) throws JSONException {
     Iterator<String> it = o.keys();
-    while (it.hasNext()) check(Arrays.asList(allowed).contains(it.next()));
+    while (it.hasNext()) {
+      String key = it.next();
+      if (!Arrays.asList(allowed).contains(key))
+        throw new JSONException("Неизвестный параметр: " + key);
+    }
   }
 
   static boolean flag(JSONObject o, String name) throws JSONException {
-    check(o.get(name) instanceof Boolean);
+    if (!(o.get(name) instanceof Boolean))
+      throw new JSONException(name + ": нужно true или false.");
     return o.getBoolean(name);
   }
 
   static int number(JSONObject o, String name) throws JSONException {
-    check(o.get(name) instanceof Integer);
-    return o.getInt(name);
+    Object value = o.get(name);
+    if (value instanceof Number && ((Number) value).doubleValue() == ((Number) value).intValue())
+      return ((Number) value).intValue();
+    if (value instanceof String && ((String) value).matches("-?[0-9]{1,4}"))
+      return Integer.parseInt((String) value);
+    throw new JSONException(name + ": нужно целое число.");
+  }
+
+  static String resolve(String raw, Map<String, String> installed) throws JSONException {
+    String value = raw.trim();
+    if (installed.containsKey(value)) return value;
+    String match = null;
+    for (Map.Entry<String, String> entry : installed.entrySet())
+      if (entry.getValue().equalsIgnoreCase(value) || entry.getKey().equalsIgnoreCase(value)) {
+        if (match != null)
+          throw new JSONException("Несколько приложений с названием " + value + ". Укажи пакет.");
+        match = entry.getKey();
+      }
+    if (match == null) throw new JSONException("Нет приложения в списке: " + value);
+    return match;
   }
 
   static Set<String> packages(JSONArray values, Map<String, String> installed)
       throws JSONException {
     Set<String> out = new LinkedHashSet<>();
     for (int i = 0; i < values.length(); i++) {
-      String p = values.getString(i);
-      check(installed.containsKey(p));
-      out.add(p);
+      out.add(resolve(values.getString(i), installed));
     }
     return out;
   }
@@ -53,7 +74,7 @@ final class Plan {
   Plan(
       JSONObject c,
       Map<String, String> installed,
-      List<String> existing,
+      Map<String, Set<String>> existing,
       boolean capturing,
       boolean every,
       Set<String> selected,
@@ -79,7 +100,8 @@ final class Plan {
     }
     if (c.has("seconds")) {
       seconds = number(c, "seconds");
-      check(Arrays.asList(10, 20, 60, 300).contains(seconds));
+      if (!Arrays.asList(10, 20, 60, 300).contains(seconds))
+        throw new JSONException("Интервал снимков: 10, 20, 60 или 300 секунд.");
       lines.add("Интервал: " + seconds + " с");
     }
     if (c.has("selection")) {
@@ -91,7 +113,8 @@ final class Plan {
       selected = apps;
     }
     if (all != null || Boolean.TRUE.equals(enabled)) {
-      check(!(enabled == null ? capturing : enabled) || every || !selected.isEmpty());
+      if ((enabled == null ? capturing : enabled) && !every && selected.isEmpty())
+        throw new JSONException("Для снимков нужно выбрать приложения.");
       lines.add(
           every
               ? (selected.isEmpty()
@@ -104,25 +127,33 @@ final class Plan {
       JSONArray rules = c.getJSONArray("limits");
       for (int i = 0; i < rules.length(); i++) {
         JSONObject rule = rules.getJSONObject(i);
-        String id = rule.getString("id");
+        String id = rule.getString("id").trim();
+        if (!existing.containsKey(id)) {
+          if (id.startsWith("@")) id = "@" + Diary.host(id.substring(1));
+          else if (!id.startsWith("#"))
+            id = ":" + resolve(id.startsWith(":") ? id.substring(1) : id, installed);
+        }
         check(id.length() > 1 && !limits.containsKey(id));
         String name = id.substring(1);
-        if (rule.has("remove")) {
+        if (rule.has("remove") && flag(rule, "remove")) {
           keys(rule, "id", "remove");
-          check(flag(rule, "remove") && existing.contains(id));
+          if (!existing.containsKey(id)) throw new JSONException("Нет такого лимита: " + id);
           lines.add("Убрать лимит: " + installed.getOrDefault(name, name));
           limits.put(id, null);
           continue;
         }
         Set<String> members = new LinkedHashSet<>();
         if (id.startsWith("#")) {
-          keys(rule, "id", "minutes", "apps");
+          keys(rule, "id", "minutes", "apps", "remove");
           check(!name.trim().isEmpty());
-          members = packages(rule.getJSONArray("apps"), installed);
-          check(!members.isEmpty());
+          members =
+              rule.has("apps")
+                  ? packages(rule.getJSONArray("apps"), installed)
+                  : existing.getOrDefault(id, Collections.emptySet());
+          if (members.isEmpty()) throw new JSONException("В группе нет приложений: " + name);
           name += " (" + labels(members, installed) + ")";
         } else {
-          keys(rule, "id", "minutes");
+          keys(rule, "id", "minutes", "remove");
           if (id.startsWith(":")) {
             check(installed.containsKey(name));
             members.add(name);
@@ -130,7 +161,7 @@ final class Plan {
           } else check(id.startsWith("@") && name.equals(Diary.host(name)));
         }
         int limit = number(rule, "minutes");
-        check(limit >= -1 && limit <= 1440);
+        if (limit < -1 || limit > 1440) throw new JSONException("Лимит: от -1 до 1440 минут.");
         limits.put(id, limit);
         groups.put(id, members);
         lines.add(

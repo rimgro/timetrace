@@ -1,24 +1,52 @@
 package app.timetrace;
 
 import java.util.*;
+import java.util.function.BiConsumer;
 
-// A pass belongs to its target, not the current accessibility window.
+// A grant is a budget of foreground milliseconds, independent of the service lifetime.
 final class Passes {
-  private final Map<String, Long> deadlines = new HashMap<>();
-  private String leaving = "";
-  private long retryAt;
+  private final Map<String, Long> remaining = new HashMap<>();
+  private final BiConsumer<String, Long> save;
+  private String activeApp = "", activeSite = "", leaving = "";
+  private long sampledAt, retryAt;
 
-  void grant(String app, String site, long until) {
-    deadlines.put(app + "/" + site, until);
+  Passes(Map<String, ?> saved, BiConsumer<String, Long> save) {
+    this.save = save;
+    saved.forEach(
+        (key, value) -> {
+          if (value instanceof Long && (long) value > 0) remaining.put(key, (Long) value);
+        });
   }
 
-  boolean allows(String app, String site, long now) {
-    String key = app + "/" + site;
-    Long end = deadlines.get(key);
-    if (end == null) return false;
-    if (now < end) return true;
-    deadlines.remove(key);
-    return false;
+  void grant(String app, String site, long duration) {
+    update(app + "/" + site, duration);
+  }
+
+  private void update(String key, long balance) {
+    if (balance > 0) remaining.put(key, balance);
+    else remaining.remove(key);
+    save.accept(key, Math.max(0, balance));
+  }
+
+  private void charge(String key, long elapsed) {
+    Long balance = remaining.get(key);
+    if (balance != null && elapsed > 0) update(key, balance - elapsed);
+  }
+
+  void foreground(String app, String site, long now) {
+    // Never charge a long gap with no observations (sleep, stalled window or service).
+    long elapsed = Math.min(3000, now - sampledAt);
+    if (!activeApp.isEmpty()) {
+      charge(activeApp + "/", elapsed);
+      if (!activeSite.isEmpty()) charge(activeApp + "/" + activeSite, elapsed);
+    }
+    sampledAt = now;
+    activeApp = app;
+    activeSite = site;
+  }
+
+  boolean allows(String app, String site) {
+    return remaining.containsKey(app + "/" + site);
   }
 
   void leave(String app, long now) {
@@ -31,7 +59,13 @@ final class Passes {
     return !leaving.isEmpty();
   }
 
-  void clear() {
-    deadlines.clear();
+  void revoke(String rule, Set<String> members) {
+    for (String key : new ArrayList<>(remaining.keySet())) {
+      int split = key.indexOf('/');
+      String app = key.substring(0, split), host = key.substring(split + 1);
+      if (rule.startsWith("@")
+          ? (host.equals(rule.substring(1)) || host.endsWith("." + rule.substring(1)))
+          : host.isEmpty() && (rule.equals(":" + app) || members.contains(app))) update(key, 0);
+    }
   }
 }

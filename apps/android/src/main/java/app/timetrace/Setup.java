@@ -78,7 +78,9 @@ final class Setup {
         .put(
             "selection",
             new JSONObject().put("all", shots.all()).put("apps", new JSONArray(shots.apps())))
-        .put("chat", new JSONArray(history));
+        .put(
+            "chat",
+            new JSONArray(history.subList(Math.max(0, history.size() - 9), history.size())));
   }
 
   void ready() {
@@ -110,49 +112,82 @@ final class Setup {
     mine.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
     down();
     try {
-      Luna.ask(
-          main,
-          request(),
-          answer -> {
-            if (!dialog.isShowing() || main.isDestroyed()) return;
-            try {
-              String reply = answer.getString("reply").trim();
-              JSONObject changes = answer.getJSONObject("changes");
-              Plan plan =
-                  new Plan(
-                      changes,
-                      installed,
-                      main.db.rules(),
-                      main.shots.enabled(),
-                      main.shots.all(),
-                      main.shots.apps(),
-                      Build.VERSION.SDK_INT);
-              if (reply.isEmpty() && plan.lines.isEmpty()) throw new JSONException("empty");
-              history.add("Предложение: " + answer);
-              LinearLayout box = card(log);
-              if (!reply.isEmpty()) text(box, reply, 16);
-              if (!plan.lines.isEmpty()) {
-                for (String line : plan.lines) text(box, line, 15);
-                gap(box, 8);
-                apply =
-                    primary(
-                        box,
-                        "Применить",
-                        () -> {
-                          plan.save(main, journal);
-                          dialog.dismiss();
-                          main.show(main.tab);
-                          main.toast("Настройки сохранены");
-                        });
-              }
-              ready();
-            } catch (JSONException | IllegalArgumentException ex) {
-              fail("Не удалось проверить настройки. Уточни запрос.", prompt);
-            }
-          },
-          error -> fail(error, prompt));
+      propose(request(), prompt, false);
     } catch (JSONException ex) {
       fail("Не удалось прочитать настройки.", prompt);
     }
+  }
+
+  void propose(JSONObject data, String prompt, boolean retried) {
+    Luna.ask(
+        main,
+        data,
+        answer -> {
+          if (!dialog.isShowing() || main.isDestroyed()) return;
+          try {
+            if (answer.optBoolean("invalidJson"))
+              throw new JSONException("Нужен полный JSON с полями reply и changes.");
+            String reply = answer.optString("reply", "").trim();
+            JSONObject changes =
+                answer.has("changes") ? answer.getJSONObject("changes") : new JSONObject();
+            if (!answer.has("changes") && answer.length() != 1)
+              throw new JSONException("Помести изменения в changes.");
+            Map<String, Set<String>> existing = new HashMap<>();
+            for (String id : main.db.rules()) existing.put(id, main.db.members(id));
+            if (changes.has("limits")) {
+              JSONArray rules = changes.getJSONArray("limits");
+              for (int i = 0; i < rules.length(); i++) {
+                JSONObject r = rules.getJSONObject(i);
+                String id = r.getString("id");
+                if (existing.containsKey(id)
+                    && id.startsWith("#")
+                    && r.has("apps")
+                    && !r.has("minutes")
+                    && !r.optBoolean("remove")) r.put("minutes", main.db.limit(id));
+              }
+            }
+            Plan plan =
+                new Plan(
+                    changes,
+                    installed,
+                    existing,
+                    main.shots.enabled(),
+                    main.shots.all(),
+                    main.shots.apps(),
+                    Build.VERSION.SDK_INT);
+            if (reply.isEmpty() && plan.lines.isEmpty()) throw new JSONException("Пустой ответ.");
+            history.add("Предложение: " + answer);
+            LinearLayout box = card(log);
+            if (!reply.isEmpty()) text(box, reply, 16);
+            if (!plan.lines.isEmpty()) {
+              for (String line : plan.lines) text(box, line, 15);
+              gap(box, 8);
+              apply =
+                  primary(
+                      box,
+                      "Применить",
+                      () -> {
+                        plan.save(main, journal);
+                        dialog.dismiss();
+                        main.show(main.tab);
+                        main.toast("Настройки сохранены");
+                      });
+            }
+            ready();
+          } catch (JSONException | IllegalArgumentException ex) {
+            String reason = String.valueOf(ex.getMessage());
+            if (reason.length() > 180) reason = "Неверный формат настроек.";
+            if (!retried) {
+              try {
+                data.put("validationError", reason).put("rejected", answer);
+                propose(data, prompt, true);
+                return;
+              } catch (JSONException ignored) {
+              }
+            }
+            fail("Настройки не изменены. " + reason, prompt);
+          }
+        },
+        error -> fail(error, prompt));
   }
 }

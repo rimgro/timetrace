@@ -22,7 +22,7 @@ public class Watch extends AccessibilityService {
   String app = "", host = "";
   LocalDate day;
   long row, last;
-  final Passes passes = new Passes();
+  Passes passes;
   final java.util.concurrent.ExecutorService reader =
       java.util.concurrent.Executors.newSingleThreadExecutor();
   boolean reading;
@@ -39,14 +39,24 @@ public class Watch extends AccessibilityService {
   final Map<String, Integer> usage = new HashMap<>();
   final SharedPreferences.OnSharedPreferenceChangeListener changed =
       (prefs, key) -> {
+        if (key == null || !(key.startsWith("limit:") || key.startsWith("apps:"))) return;
         usage.clear();
-        passes.clear();
+        String rule = key.substring(key.indexOf(':') + 1);
+        passes.revoke(rule, db.members(rule));
         dismiss();
       };
 
   protected void onServiceConnected() {
     db = new Diary(this);
     shots = new Shots(this);
+    SharedPreferences balances = getSharedPreferences("passes", MODE_PRIVATE);
+    passes =
+        new Passes(
+            balances.getAll(),
+            (key, value) -> {
+              if (value == 0) balances.edit().remove(key).apply();
+              else balances.edit().putLong(key, value).apply();
+            });
     db.prefs.registerOnSharedPreferenceChangeListener(changed);
     windows = getSystemService(WindowManager.class);
     ComponentName home =
@@ -94,6 +104,7 @@ public class Watch extends AccessibilityService {
   }
 
   public boolean onUnbind(Intent intent) {
+    pausePass();
     active = false;
     handler.removeCallbacksAndMessages(null);
     dismiss();
@@ -101,6 +112,7 @@ public class Watch extends AccessibilityService {
   }
 
   public void onDestroy() {
+    pausePass();
     active = false;
     handler.removeCallbacksAndMessages(null);
     dismiss();
@@ -123,7 +135,12 @@ public class Watch extends AccessibilityService {
     return previous;
   }
 
+  void pausePass() {
+    if (passes != null) passes.foreground("", "", SystemClock.elapsedRealtime());
+  }
+
   void reset() {
+    pausePass();
     app = host = "";
 
     row = seconds = 0;
@@ -177,7 +194,13 @@ public class Watch extends AccessibilityService {
             }
             AccessibilityNodeInfo root = getRootInActiveWindow();
             if (root == null || root.getPackageName() == null) {
-              handler.post(() -> last = 0);
+              handler.post(
+                  () -> {
+                    if (version == revision) {
+                      last = 0;
+                      pausePass();
+                    }
+                  });
               return;
             }
             String pkg = root.getPackageName().toString();
@@ -236,13 +259,14 @@ public class Watch extends AccessibilityService {
       seconds += elapsed;
       row = db.record(row, app, host, day, seconds);
     }
+    passes.foreground(app, host, now);
     String blocked = null;
     for (String rule : db.rules()) {
       if (!db.matches(rule, app, host)) continue;
       int limit = db.limit(rule);
       if (elapsed > 0 && usage.containsKey(rule)) usage.put(rule, usage.get(rule) + elapsed);
       int used = usage.computeIfAbsent(rule, db::used);
-      if (passes.allows(app, rule.startsWith("@") ? host : "", now)) continue;
+      if (passes.allows(app, rule.startsWith("@") ? host : "")) continue;
       if (limit < 0) {
         blocked = rule;
         break;
@@ -252,6 +276,7 @@ public class Watch extends AccessibilityService {
       }
     }
     if (blocked != null) {
+      pausePass();
       blockedWindow = window;
       ask(blocked);
     } else if (eligible) shots.tick(this, window, now);
@@ -445,9 +470,8 @@ public class Watch extends AccessibilityService {
                     accept.setVisibility(View.VISIBLE);
                     accept.setOnClickListener(
                         x -> {
-                          long until = SystemClock.elapsedRealtime() + minutes * 60000L;
                           if (overlay != current) return;
-                          passes.grant(app, rule.startsWith("@") ? host : "", until);
+                          passes.grant(app, rule.startsWith("@") ? host : "", minutes * 60000L);
                           dismiss();
                         });
                   }
@@ -463,9 +487,8 @@ public class Watch extends AccessibilityService {
             foot,
             "Экстренный пропуск на 5 минут",
             () -> {
-              long until = SystemClock.elapsedRealtime() + 300000L;
-              passes.grant(app, "", until);
-              if (!host.isEmpty()) passes.grant(app, host, until);
+              passes.grant(app, "", 300000L);
+              if (!host.isEmpty()) passes.grant(app, host, 300000L);
               dismiss();
             });
     surface(emergency, 0, 24);
