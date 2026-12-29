@@ -49,7 +49,8 @@ jobs:
             --out "$apk" apps/android/build/outputs/apk/release/*-unsigned.apk
           unset SIGNING_PASSWORD
           "$tools" verify --print-certs "$apk" | tee "$RUNNER_TEMP/cert.txt"
-          grep -Fxq 'Signer #1 certificate SHA-256 digest: 21a9f456a46166a0bf7f038e8bcc0f9ba201217cc3ddc266be698441af2e86dc' "$RUNNER_TEMP/cert.txt"
+          fingerprint=$(awk '/certificate SHA-256 digest:/ {print $NF}' "$RUNNER_TEMP/cert.txt" | sort -u)
+          test "$fingerprint" = '21a9f456a46166a0bf7f038e8bcc0f9ba201217cc3ddc266be698441af2e86dc'
       - uses: actions/upload-artifact@v4
         with:
           name: Timetrace-Android
