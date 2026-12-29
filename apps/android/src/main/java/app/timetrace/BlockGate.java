@@ -3,6 +3,11 @@ package app.timetrace;
 // A transition frame (launcher animation, recents, splash) must never open the chat.
 final class BlockGate {
   static final long SETTLE_MS = 250;
+
+  static long settle(String rule) {
+    return rule.startsWith("@") ? 750 : SETTLE_MS;
+  }
+
   private String candidate;
   private long first;
 
@@ -21,7 +26,7 @@ final class BlockGate {
       first = now;
       return false;
     }
-    if (now - first < SETTLE_MS) return false;
+    if (now - first < settle(rule)) return false;
     cancel();
     return true;
   }

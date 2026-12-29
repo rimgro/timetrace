@@ -28,6 +28,7 @@ public class Watch extends AccessibilityService {
   boolean reading;
   int revision;
   int blockedWindow;
+  int observedWindow = -1;
   final BlockGate gate = new BlockGate();
   final Runnable confirm =
       () -> {
@@ -86,6 +87,11 @@ public class Watch extends AccessibilityService {
   public void onAccessibilityEvent(AccessibilityEvent e) {
     if (!active) return;
     String pkg = String.valueOf(e.getPackageName());
+    if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        && pkg.equals("com.android.chrome")) {
+      observedWindow = -1;
+      gate.cancel();
+    }
     boolean switched =
         e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
             && ((!app.equals(pkg) && pkg.equals(launcher))
@@ -133,7 +139,7 @@ public class Watch extends AccessibilityService {
     super.onDestroy();
   }
 
-  String domain(AccessibilityNodeInfo root, String pkg, String previous) {
+  String domain(AccessibilityNodeInfo root, String pkg) {
     if (!pkg.equals("com.android.chrome")) return "";
     for (AccessibilityNodeInfo node :
         root.findAccessibilityNodeInfosByViewId(pkg + ":id/url_bar")) {
@@ -141,7 +147,7 @@ public class Watch extends AccessibilityService {
       if (node.getText() != null) return Diary.host(node.getText().toString());
     }
     // Chrome hides the toolbar while scrolling.
-    return previous;
+    return null;
   }
 
   void pausePass() {
@@ -151,6 +157,7 @@ public class Watch extends AccessibilityService {
   void reset() {
     pausePass();
     app = host = "";
+    observedWindow = -1;
 
     row = seconds = 0;
     last = 0;
@@ -186,6 +193,8 @@ public class Watch extends AccessibilityService {
     reading = true;
     int version = revision;
     String previous = host;
+    int previousWindow = observedWindow;
+    boolean sitePrompt = blockedRule != null && blockedRule.startsWith("@");
     int target = blockedWindow;
     boolean watching = overlay != null;
     // A busy foreground app can stall accessibility IPC for seconds. Never block the overlay on it.
@@ -197,7 +206,22 @@ public class Watch extends AccessibilityService {
               for (AccessibilityWindowInfo win : getWindows()) {
                 if (win.getType() != AccessibilityWindowInfo.TYPE_APPLICATION
                     || win.isInPictureInPictureMode()) continue;
-                if (win.getId() == target) return;
+                if (win.getId() == target) {
+                  if (!sitePrompt) return;
+                  // A redirect may finish while our editor has focus.
+                  AccessibilityNodeInfo underlying = win.getRoot();
+                  if (underlying == null) return;
+                  String address = domain(underlying, "com.android.chrome");
+                  if (address == null || address.equals(previous)) return;
+                  handler.post(
+                      () -> {
+                        if (version == revision && overlay != null) {
+                          reset();
+                          inspect();
+                        }
+                      });
+                  return;
+                }
                 break;
               }
               handler.post(
@@ -224,8 +248,9 @@ public class Watch extends AccessibilityService {
               return;
             }
             String pkg = root.getPackageName().toString();
-            String site = domain(root, pkg, previous);
             int window = root.getWindowId();
+            String address = domain(root, pkg);
+            String site = address != null ? address : window == previousWindow ? previous : "";
             boolean capture =
                 shots.enabled()
                     && shots.includes(pkg)
@@ -238,7 +263,7 @@ public class Watch extends AccessibilityService {
             handler.post(
                 () -> {
                   if (active && version == revision && overlay == null)
-                    observe(pkg, site, window, eligible);
+                    observe(pkg, site, window, eligible, address != null);
                 });
           } catch (RuntimeException e) {
             android.util.Log.w("Timetrace", "Window unavailable", e);
@@ -270,10 +295,10 @@ public class Watch extends AccessibilityService {
   }
 
   boolean granted(String rule) {
-    return rule != null && passes.allows(app, rule.startsWith("@") ? host : "");
+    return rule != null && passes.allows(app, Passes.scope(rule));
   }
 
-  void observe(String pkg, String site, int window, boolean eligible) {
+  void observe(String pkg, String site, int window, boolean eligible, boolean addressVisible) {
     if (pkg.equals(getPackageName())
         || pkg.equals("com.android.systemui")
         || pkg.equals("android")
@@ -290,6 +315,7 @@ public class Watch extends AccessibilityService {
       usage.clear();
       day = today;
     }
+    observedWindow = window;
     if (!app.equals(pkg) || !host.equals(site)) {
 
       app = pkg;
@@ -320,6 +346,11 @@ public class Watch extends AccessibilityService {
         if (blocked == null || rule.startsWith("@")) blocked = rule;
       }
     }
+    // A cached host is useful for accounting, but is not evidence to open a new prompt.
+    if (blocked != null && blocked.startsWith("@") && !addressVisible) {
+      gate.cancel();
+      return;
+    }
     if (gate.ready(window, app, host, blocked, granted(blocked), now)) {
       pausePass();
       blockedWindow = window;
@@ -327,7 +358,7 @@ public class Watch extends AccessibilityService {
       ask(blocked);
     } else if (blocked != null) {
       handler.removeCallbacks(confirm);
-      handler.postDelayed(confirm, BlockGate.SETTLE_MS);
+      handler.postDelayed(confirm, BlockGate.settle(blocked));
     } else if (eligible) shots.tick(this, window, now);
   }
 
@@ -523,7 +554,7 @@ public class Watch extends AccessibilityService {
                     accept.setOnClickListener(
                         x -> {
                           if (overlay != current) return;
-                          passes.grant(app, rule.startsWith("@") ? host : "", minutes * 60000L);
+                          passes.grant(app, Passes.scope(rule), minutes * 60000L);
                           dismiss();
                         });
                   }
@@ -540,7 +571,10 @@ public class Watch extends AccessibilityService {
             "Экстренный пропуск на 5 минут",
             () -> {
               passes.grant(app, "", 300000L);
-              if (!host.isEmpty()) passes.grant(app, host, 300000L);
+              if (!host.isEmpty())
+                for (String r : db.rules())
+                  if (r.startsWith("@") && db.matches(r, app, host))
+                    passes.grant(app, Passes.scope(r), 300000L);
               dismiss();
             });
     surface(emergency, 0, 24);

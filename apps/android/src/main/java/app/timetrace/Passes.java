@@ -38,7 +38,13 @@ final class Passes {
     long elapsed = Math.min(3000, now - sampledAt);
     if (!activeApp.isEmpty()) {
       charge(activeApp + "/", elapsed);
-      if (!activeSite.isEmpty()) charge(activeApp + "/" + activeSite, elapsed);
+      // A limit on example.com also covers www.example.com and m.example.com.
+      for (String domain = activeSite; !domain.isEmpty(); ) {
+        charge(activeApp + "/" + domain, elapsed);
+        int dot = domain.indexOf('.');
+        if (dot < 0) break;
+        domain = domain.substring(dot + 1);
+      }
     }
     sampledAt = now;
     activeApp = app;
@@ -47,6 +53,10 @@ final class Passes {
 
   boolean allows(String app, String site) {
     return remaining.containsKey(app + "/" + site);
+  }
+
+  static String scope(String rule) {
+    return rule.startsWith("@") ? rule.substring(1) : "";
   }
 
   void leave(String app, long now) {

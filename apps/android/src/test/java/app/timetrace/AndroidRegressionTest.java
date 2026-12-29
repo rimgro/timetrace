@@ -8,6 +8,35 @@ import org.junit.Test;
 
 public class AndroidRegressionTest {
   @Test
+  public void chromeRedirectsUseOneBudgetForTheDomainRule() {
+    Map<String, Long> saved = new HashMap<>();
+    Passes passes = new Passes(saved, saved::put);
+    String domain = Passes.scope("@example.com");
+    passes.grant("chrome", domain, 60000);
+    passes.foreground("chrome", "www.example.com", 0);
+    passes.foreground("chrome", "example.com", 1000);
+    passes.foreground("chrome", "m.example.com", 2000);
+    passes.foreground("chrome", "otherexample.com", 3000);
+    passes.foreground("chrome", "example.com", 50000);
+    assertEquals(Long.valueOf(57000), saved.get("chrome/example.com"));
+    assertTrue(passes.allows("chrome", domain));
+    assertFalse(passes.allows("chrome", "otherexample.com"));
+    assertFalse(passes.allows("chrome", ""));
+  }
+
+  @Test
+  public void chromeDoesNotPromptForTransientRedirectOrExistingPass() {
+    BlockGate gate = new BlockGate();
+    assertFalse(gate.ready(1, "chrome", "example.com", "@example.com", false, 0));
+    assertFalse(gate.ready(1, "chrome", "example.com", "@example.com", false, 400));
+    assertFalse(gate.ready(1, "chrome", "other.com", null, false, 600));
+    assertFalse(gate.ready(1, "chrome", "example.com", "@example.com", false, 900));
+    assertFalse(gate.ready(1, "chrome", "example.com", "@example.com", true, 2000));
+    assertFalse(gate.ready(1, "chrome", "example.com", "@example.com", false, 3000));
+    assertTrue(gate.ready(1, "chrome", "example.com", "@example.com", false, 3800));
+  }
+
+  @Test
   public void resumeWithTenMinutesLeftNeverShowsEvenOneFrame() {
     Passes passes = new Passes(Collections.emptyMap(), (k, v) -> {});
     BlockGate gate = new BlockGate();
