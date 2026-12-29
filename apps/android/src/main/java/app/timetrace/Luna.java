@@ -25,7 +25,7 @@ final class Luna {
                   new BufferedReader(new InputStreamReader(app.getAssets().open("slava.key")))) {
                 key = reader.readLine().trim();
               } catch (IOException e) {
-                main.post(() -> error.accept("Укажи ключ Slava API в Timetrace → Лимиты"));
+                main.post(() -> error.accept("Укажи ключ Slava API в Timetrace → Настройки"));
                 return;
               }
             }

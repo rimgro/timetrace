@@ -1,0 +1,10 @@
+<resources>
+    <style name="Trace" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#f4f4f5</item>
+        <item name="android:statusBarColor">#f4f4f5</item>
+        <item name="android:navigationBarColor">#ffffff</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:colorAccent">#7256cf</item>
+    </style>
+</resources>

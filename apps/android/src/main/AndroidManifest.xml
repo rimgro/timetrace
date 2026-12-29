@@ -7,7 +7,7 @@
         </intent>
     </queries>
     <application android:label="Timetrace" android:allowBackup="false"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:icon="@drawable/trace" android:theme="@style/Trace">
         <activity android:name=".Main" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

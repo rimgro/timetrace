@@ -1,11 +1,12 @@
 package app.timetrace;
 
-import static app.timetrace.Main.*;
+import static app.timetrace.Ui.*;
 
 import android.app.AlertDialog;
 import android.content.*;
 import android.database.Cursor;
 import android.widget.*;
+import java.io.File;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -104,23 +105,34 @@ final class Journal {
         .format(DateTimeFormatter.ofPattern("HH:mm"));
   }
 
-  void render(Main main, LocalDate day) {
-    LinearLayout page = main.page;
-    text(page, "Дневник  ·  GPT-6 Luna", 22);
-    text(
-        page,
-        "Для анализа в Slava API отправляются названия приложений, домены и время. Исходные записи"
-            + " остаются на телефоне.",
-        14);
-    CheckBox auto = new CheckBox(main);
-    auto.setText("Автоанализ каждые 15 минут");
+  void settings(Main main) {
+    LinearLayout page = card(main.page);
+    text(page, "GPT-6 Luna", 18);
+    notice(page);
+    Switch auto = new Switch(main);
+    auto.setText("Анализ каждые 15 минут");
     auto.setChecked(store.getBoolean("auto", false));
     auto.setOnCheckedChangeListener((v, on) -> store.edit().putBoolean("auto", on).apply());
-    page.addView(auto);
+    pad(auto, 0, 10);
+    page.addView(auto, -1, -2);
+  }
+
+  void notice(LinearLayout page) {
+    text(
+        page,
+        "В Slava API уходят названия приложений, домены и время. Снимки остаются на телефоне.",
+        14);
+  }
+
+  void render(Main main, LocalDate day, List<File> frames) {
+    LinearLayout page = main.page;
+    LinearLayout intro = card(page);
+    notice(intro);
+    gap(intro, 8);
     String key = day.toString();
     boolean running = busy.contains(key);
     button(
-            page,
+            intro,
             running ? "Luna анализирует…" : "Собрать заново за день",
             () -> {
               generate(
@@ -134,8 +146,7 @@ final class Journal {
         .setEnabled(!running);
     if (store.contains("error:" + key)) text(page, store.getString("error:" + key, ""), 15);
     Map<Integer, Integer> stats = new TreeMap<>();
-    LinearLayout summary = column(main);
-    page.addView(summary);
+    LinearLayout summary = card(page);
     for (String id : new TreeSet<>(store.getAll().keySet())) {
       if (!id.startsWith(key + ":")) continue;
       try {
@@ -149,24 +160,36 @@ final class Journal {
               cat,
               (int) Duration.between(Instant.parse(start), Instant.parse(end)).getSeconds(),
               Integer::sum);
-          button(
-              page,
-              clock(start)
-                  + " — "
-                  + clock(end)
-                  + "   ·   "
-                  + labels[cat]
-                  + (store.getBoolean("lock:" + id, false) ? "   🔒" : "")
-                  + "\n"
-                  + card.optString("title"),
-              () -> edit(main, id, cards, card, cat));
-          if (!card.optString("summary").isEmpty()) text(page, card.optString("summary"), 15);
+          LinearLayout box = card(page);
+          LinearLayout line = row(box);
+          android.view.View dot = new android.view.View(main);
+          dot.setBackground(shape(main, CATS[cat], 6));
+          line.addView(dot, dp(main, 10), dp(main, 10));
+          gap(line, 7);
+          flex(text(line, labels[cat], 13));
+          text(line, clock(start) + " – " + clock(end), 13);
+          text(box, card.optString("title"), 18);
+          if (!card.optString("summary").isEmpty()) text(box, card.optString("summary"), 15);
+          if (store.getBoolean("lock:" + id, false)) text(box, "Защищено от изменений", 12);
+          long from = Instant.parse(start).toEpochMilli(), to = Instant.parse(end).toEpochMilli();
+          List<File> images = new ArrayList<>();
+          for (File f : frames) if (Shots.time(f) >= from && Shots.time(f) < to) images.add(f);
+          Shots.strip(main, box, images);
+          box.setOnClickListener(v -> edit(main, id, cards, card, cat));
         }
       } catch (JSONException ignored) {
       }
     }
     if (stats.isEmpty()) summary.setVisibility(android.view.View.GONE);
-    stats.forEach((cat, sec) -> text(summary, labels[cat] + "   ·   " + Diary.duration(sec), 16));
+    int total = stats.values().stream().mapToInt(Integer::intValue).sum();
+    stats.forEach(
+        (cat, sec) -> {
+          LinearLayout line = row(summary);
+          flex(text(line, labels[cat], 15));
+          text(line, Diary.duration(sec), 14);
+          bar(summary, (float) sec / Math.max(1, total), CATS[cat]);
+          gap(summary, 8);
+        });
   }
 
   void edit(Main main, String id, JSONArray cards, JSONObject card, int cat) {
@@ -183,24 +206,24 @@ final class Journal {
     lock.setText("Защитить эти 15 минут от перегенерации");
     lock.setChecked(store.getBoolean("lock:" + id, false));
     box.addView(lock);
-    new AlertDialog.Builder(main)
-        .setView(box)
-        .setPositiveButton(
-            "Сохранить",
-            (d, w) -> {
-              try {
-                card.put("title", title.getText().toString())
-                    .put("category", categories[spinner.getSelectedItemPosition()]);
-                store
-                    .edit()
-                    .putString(id, cards.toString())
-                    .putBoolean("lock:" + id, lock.isChecked())
-                    .apply();
-                main.show(0);
-              } catch (JSONException ignored) {
-              }
-            })
-        .setNegativeButton("Отмена", null)
-        .show();
+    dialog(
+        new AlertDialog.Builder(main)
+            .setView(box)
+            .setPositiveButton(
+                "Сохранить",
+                (d, w) -> {
+                  try {
+                    card.put("title", title.getText().toString())
+                        .put("category", categories[spinner.getSelectedItemPosition()]);
+                    store
+                        .edit()
+                        .putString(id, cards.toString())
+                        .putBoolean("lock:" + id, lock.isChecked())
+                        .apply();
+                    main.show(0);
+                  } catch (JSONException ignored) {
+                  }
+                })
+            .setNegativeButton("Отмена", null));
   }
 }

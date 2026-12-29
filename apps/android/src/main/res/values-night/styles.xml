@@ -1,0 +1,8 @@
+<resources>
+    <style name="Trace" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#151519</item>
+        <item name="android:statusBarColor">#151519</item>
+        <item name="android:navigationBarColor">#1c1c21</item>
+        <item name="android:colorAccent">#a897ff</item>
+    </style>
+</resources>

@@ -52,7 +52,7 @@ class Diary extends SQLiteOpenHelper {
   Cursor day(LocalDate date) {
     return getReadableDatabase()
         .rawQuery(
-            "SELECT start,app,host,seconds FROM sessions WHERE day=? ORDER BY rowid DESC",
+            "SELECT start,app,host,seconds,rowid FROM sessions WHERE day=? ORDER BY rowid DESC",
             new String[] {date.toString()});
   }
 
